@@ -58,3 +58,11 @@ Build [the stress probe](../../scripts/dsp-stress.cpp) using the baseline instru
 - Secondary physical phone on a different Android build or device family. Inspect the EQ curve and bypass behavior, compare presets, and smoke-test output recovery.
 - Sustained screen-off CPU and battery, level-matched listening on representative local excerpts, and audible-transition checks. Record device, route, playback level and test duration.
 - Complete the Android Parametric path before testing its controls, headroom and sample-peak displays, and preset migration.
+
+## Native peak-protection follow-up
+
+With automatic headroom enabled, Howl now applies a stereo-linked sample peak guard after EQ. The guard reduces gain immediately above 0.999 full scale and recovers with a 50 ms release time constant. The static headroom estimate and its reported attenuation still describe the pre-EQ gain. They exclude this separate dynamic reduction. Bypass and settings with automatic headroom off keep the existing signal path.
+
+The ARM64 Android probe repeated A, B and X at 44.1 and 48 kHz. All six runs reported zero frames above full scale. Fixed B and alternating snapshots both peaked at 0.999000. The probe’s highest process p99 was 16.0 µs. The 73-test native suite passed with JUCE enabled and disabled, including a check for channel balance and allocation-free callbacks during protection.
+
+This guard measures digital samples. Inter-sample peaks, device playback, and audible changes from the release envelope remain validation items. The internal-validation decision still applies.

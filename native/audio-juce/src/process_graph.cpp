@@ -131,6 +131,28 @@ struct ProcessGraph::Impl {
     GraphicEq eq;
     ParametricStage parametric;
     std::atomic<float> attenuationDb{0};
+    bool protectPeaks = false;
+    float peakGain = 1.0f;
+    float peakRelease = 0.0f;
+
+    void protectSamplePeaks(float* samples, int32_t frames) noexcept {
+        if (!protectPeaks) return;
+        constexpr float ceiling = 0.999f;
+        for (int32_t frame = 0; frame < frames; ++frame, samples += channelCount) {
+            float peak = 0.0f;
+            for (int32_t channel = 0; channel < channelCount; ++channel) {
+                peak = std::max(peak, std::abs(samples[channel]));
+            }
+            // Apply the same instantaneous reduction to every channel to preserve balance.
+            const float limit = peak > ceiling ? ceiling / peak : 1.0f;
+            peakGain = std::min(limit, peakGain + (1.0f - peakGain) * peakRelease);
+            if (peakGain < 1.0f) {
+                for (int32_t channel = 0; channel < channelCount; ++channel) {
+                    samples[channel] *= peakGain;
+                }
+            }
+        }
+    }
 
     std::mutex targetMutex;  // Serializes control writers only.
     DspSettings target{};
@@ -166,6 +188,8 @@ struct ProcessGraph::Impl {
         eq.setBandGainsDb(state.settings.mode == EqMode::Graphic
             ? state.settings.bandsDb : std::array<float, kEqBandCount>{});
         parametric.setTarget(state.filters);
+        if (protectPeaks != state.settings.autoHeadroom) peakGain = 1.0f;
+        protectPeaks = state.settings.autoHeadroom;
         attenuationDb.store(state.attenuationDb, std::memory_order_relaxed);
     }
 };
@@ -193,6 +217,8 @@ void ProcessGraph::prepare(double sampleRate, int32_t maxBlockSize, int32_t chan
     }
     impl_->maxBlockSize = maxBlockSize;
     impl_->channelCount = channelCount;
+    impl_->peakRelease = static_cast<float>(-std::expm1(-1.0 / (0.050 * sampleRate)));
+    impl_->peakGain = 1.0f;
 
     impl_->consume();
     impl_->gain.prepare(sampleRate);
@@ -210,6 +236,7 @@ void ProcessGraph::reset() {
     impl_->gain.reset();
     impl_->eq.reset();
     impl_->parametric.reset();
+    impl_->peakGain = 1.0f;
 }
 
 bool ProcessGraph::setTargetGainDb(float gainDb) noexcept {
@@ -306,6 +333,7 @@ void ProcessGraph::process(float* interleaved, int32_t frames) {
     impl_->gain.process(interleaved, frames, impl_->channelCount);
     impl_->eq.process(interleaved, frames);
     impl_->parametric.process(interleaved, frames);
+    impl_->protectSamplePeaks(interleaved, frames);
 }
 
 const char* ProcessGraph::backendName() {

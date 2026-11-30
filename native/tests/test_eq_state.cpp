@@ -263,3 +263,47 @@ TEST(EqState, AutomaticHeadroomAccountsForCombinedBoostAndPreamp) {
         }
     }
 }
+
+TEST(EqState, AutoHeadroomCapsMixedSignalPeaksDuringRapidEdits) {
+    for (int rate : {44100, 48000}) {
+        howl::ProcessGraph graph;
+        graph.prepare(rate, kFrames, 2);
+        howl::DspSettings settings{};
+        settings.mode = howl::EqMode::Parametric;
+        settings.autoHeadroom = true;
+        settings.preampDb = 12;
+        settings.parametricBandCount = 3;
+        settings.parametricBands[0] = {howl::ParametricFilterType::LowShelf, 200, -6, 0.8};
+        settings.parametricBands[1] = {howl::ParametricFilterType::Peak, 1300, -8, 2};
+        settings.parametricBands[2] = {howl::ParametricFilterType::HighShelf, 1600, 10, 1};
+        ASSERT_TRUE(graph.applyDspSettings(settings));
+        float peak = 0;
+        for (int block = 0; block < 4200; ++block) {
+            if (block >= 2100 && block % 2 == 0) {
+                settings.parametricBands[2].gainDb = block % 4 == 0 ? 10 : -4;
+                ASSERT_TRUE(graph.applyDspSettings(settings));
+            }
+            Block input{};
+            for (int frame = 0; frame < kFrames; ++frame) {
+                const int offset = block * kFrames + frame;
+                const double t = 2 * std::numbers::pi * offset / rate;
+                const float sample = offset % 997 == 0 ? 0.99f :
+                    static_cast<float>(0.49 * (std::sin(500 * t) + std::sin(1300 * t)));
+                input[2 * frame] = sample;
+                input[2 * frame + 1] = -sample * 0.5f;
+            }
+            std::size_t allocations = 0;
+            {
+                AllocationTracker tracker(allocations);
+                graph.process(input.data(), kFrames);
+            }
+            ASSERT_EQ(allocations, 0u);
+            for (int frame = 0; frame < kFrames; ++frame) {
+                ASSERT_TRUE(std::isfinite(input[2 * frame]));
+                ASSERT_FLOAT_EQ(input[2 * frame] * -0.5f, input[2 * frame + 1]);
+                peak = std::max(peak, std::abs(input[2 * frame]));
+            }
+        }
+        EXPECT_NEAR(peak, 0.999f, 0.000001f);
+    }
+}
