@@ -2,6 +2,7 @@ package com.howl.music.ui.player
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -159,7 +160,9 @@ private fun NowPlayingArtwork(uri: String?, sizeLimit: Dp) {
                 rotationY = offset * 48f
                 cameraDistance = 16 * density
             }
-        Box(motion.clearAndSetSemantics {}) {
+        Box(motion.border(
+            1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large,
+        ).clearAndSetSemantics {}) {
             if (reduceMotion) {
                 AlbumArt(uri, artworkSize, Modifier.clip(MaterialTheme.shapes.large))
             } else {

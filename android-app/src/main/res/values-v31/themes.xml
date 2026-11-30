@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.HowlMusic.Starting" parent="Theme.HowlMusic">
+        <item name="android:windowSplashScreenBackground">@color/howl_launch_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/howl_splash_icon</item>
+    </style>
+</resources>

@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +17,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -34,6 +38,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -113,6 +121,7 @@ internal fun HowlNavHost(
         }
     }
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snackbar) },
         bottomBar = {
             if (route != NOW_PLAYING && route != QUEUE && route != VISUALIZER && route != DIAGNOSTICS) {
@@ -231,9 +240,16 @@ private fun isPlayerExpansion(from: String?, to: String?): Boolean =
 @Composable
 private fun Tabs(route: String, onSelect: (Tab) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(color = colors.surfaceContainer) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(
+            start = HowlSpacing.Large, end = HowlSpacing.Large, bottom = HowlSpacing.Small,
+        ),
+        color = colors.surfaceContainerLow,
+        shape = MaterialTheme.shapes.large,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f)),
+    ) {
         Row(
-            modifier = Modifier.fillMaxWidth().selectableGroup().padding(HowlSpacing.Small),
+            modifier = Modifier.fillMaxWidth().selectableGroup().padding(HowlSpacing.ExtraSmall),
             horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
         ) {
             for (tab in Tab.entries) {
@@ -241,18 +257,49 @@ private fun Tabs(route: String, onSelect: (Tab) -> Unit) {
                 Surface(
                     modifier = Modifier.weight(1f),
                     shape = MaterialTheme.shapes.medium,
-                    color = if (active) colors.primaryContainer else colors.surfaceContainer,
+                    color = if (active) colors.primaryContainer else colors.surfaceContainerLow,
                     contentColor = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
                 ) {
                     Column(
                         modifier = Modifier.heightIn(min = HowlSpacing.TouchTarget)
                             .selectable(active, role = Role.Tab, onClick = { onSelect(tab) }),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center,
+                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                     ) {
-                        Text(tab.label, style = MaterialTheme.typography.labelLarge)
+                        TabMark(tab)
+                        Text(tab.label, style = MaterialTheme.typography.labelMedium)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TabMark(tab: Tab) {
+    val tint = LocalContentColor.current
+    Canvas(Modifier.size(18.dp)) {
+        val stroke = 1.65.dp.toPx()
+        fun point(x: Float, y: Float) = Offset(size.width * x, size.height * y)
+        fun line(x1: Float, y1: Float, x2: Float, y2: Float) {
+            drawLine(tint, point(x1, y1), point(x2, y2), stroke, StrokeCap.Round)
+        }
+        when (tab) {
+            Tab.Library -> {
+                for (x in listOf(0.21f, 0.42f, 0.62f)) line(x, 0.19f, x, 0.82f)
+                line(0.75f, 0.19f, 0.9f, 0.82f)
+            }
+            Tab.Equalizer -> {
+                for ((x, height) in listOf(0.24f to 0.36f, 0.5f to 0.76f, 0.76f to 0.52f)) {
+                    line(x, 0.5f - height / 2, x, 0.5f + height / 2)
+                }
+            }
+            Tab.Settings -> {
+                drawCircle(tint, size.minDimension * 0.28f, style = Stroke(stroke))
+                for ((x, y) in listOf(0f to 1f, 1f to 0f, 0f to -1f, -1f to 0f)) {
+                    line(0.5f + x * 0.28f, 0.5f + y * 0.28f, 0.5f + x * 0.43f, 0.5f + y * 0.43f)
+                }
+                drawCircle(tint, size.minDimension * 0.073f)
             }
         }
     }

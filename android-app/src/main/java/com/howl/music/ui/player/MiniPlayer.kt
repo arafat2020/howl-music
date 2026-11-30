@@ -1,5 +1,6 @@
 package com.howl.music.ui.player
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -49,7 +50,8 @@ internal fun MiniPlayer(
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = colors.surfaceContainerHigh,
+        color = colors.surfaceContainer,
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f)),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = HowlSpacing.Medium, vertical = HowlSpacing.ExtraSmall),

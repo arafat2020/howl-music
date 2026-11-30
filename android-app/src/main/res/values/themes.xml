@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <color name="howl_launch_background">#101014</color>
     <!-- Minimal window theme; Compose owns the actual UI look. -->
     <style name="Theme.HowlMusic" parent="android:Theme.Material.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowBackground">#101014</item>
+        <item name="android:windowBackground">@color/howl_launch_background</item>
+    </style>
+    <style name="Theme.HowlMusic.Starting" parent="Theme.HowlMusic">
+        <item name="android:windowBackground">@drawable/howl_starting_window</item>
     </style>
 </resources>
