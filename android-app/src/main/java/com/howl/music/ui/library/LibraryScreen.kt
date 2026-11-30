@@ -22,7 +22,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -57,96 +56,99 @@ internal fun LibraryScreen(
     BackHandler(enabled = group.isNotEmpty(), onBack = model::backToGroups)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { model.retry() }
 
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = HowlSpacing.Large),
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            horizontal = HowlSpacing.Large,
+            vertical = HowlSpacing.Small,
+        ),
         verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = HowlSpacing.Medium),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Library", style = MaterialTheme.typography.headlineLarge,
-                modifier = Modifier.semantics { heading() })
-            HowlButton("Scan music", onScan, primary = false)
-        }
-        val colors = MaterialTheme.colorScheme
-        Surface(color = colors.surfaceContainerLow, shape = MaterialTheme.shapes.large) {
-            Row(
-                Modifier.fillMaxWidth().selectableGroup().padding(HowlSpacing.ExtraSmall),
-                horizontalArrangement = Arrangement.spacedBy(HowlSpacing.ExtraSmall),
-            ) {
-                for (tab in LibrarySection.entries) {
-                    val selected = tab == section
-                    Surface(
-                        modifier = Modifier.weight(1f),
-                        shape = MaterialTheme.shapes.medium,
-                        color = if (selected) colors.secondaryContainer else colors.surfaceContainerLow,
-                        contentColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+        item(key = "library-controls") {
+            Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = HowlSpacing.Medium),
+                    horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Library", style = MaterialTheme.typography.headlineLarge,
+                        modifier = Modifier.weight(1f).semantics { heading() })
+                    HowlButton("Scan music", onScan, primary = false)
+                }
+                val colors = MaterialTheme.colorScheme
+                Surface(color = colors.surfaceContainerLow, shape = MaterialTheme.shapes.large) {
+                    Row(
+                        Modifier.fillMaxWidth().selectableGroup().padding(HowlSpacing.ExtraSmall),
+                        horizontalArrangement = Arrangement.spacedBy(HowlSpacing.ExtraSmall),
                     ) {
-                        Box(
-                            Modifier.heightIn(min = HowlSpacing.TouchTarget)
-                                .selectable(selected, role = Role.Tab, onClick = { model.select(tab) })
-                                .padding(horizontal = HowlSpacing.Small),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(tab.label, style = MaterialTheme.typography.labelLarge)
+                        for (tab in LibrarySection.entries) {
+                            val selected = tab == section
+                            Surface(
+                                modifier = Modifier.weight(1f),
+                                shape = MaterialTheme.shapes.medium,
+                                color = if (selected) colors.secondaryContainer else colors.surfaceContainerLow,
+                                contentColor = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
+                            ) {
+                                Box(
+                                    Modifier.heightIn(min = HowlSpacing.TouchTarget)
+                                        .selectable(selected, role = Role.Tab, onClick = { model.select(tab) })
+                                        .padding(horizontal = HowlSpacing.Small),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(tab.label, style = MaterialTheme.typography.labelLarge)
+                                }
+                            }
                         }
                     }
                 }
+                if (group.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
+                        HowlButton("Back", model::backToGroups, primary = false)
+                        Text(group, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = model::search,
+                        label = { Text("Search ${if (showsTracks) "tracks" else section.label.lowercase()}") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        shape = MaterialTheme.shapes.medium,
+                    )
+                    HowlButton(if (descending) "Z–A" else "A–Z", model::toggleSort, primary = false)
+                }
             }
         }
-        if (group.isNotEmpty()) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
-                HowlButton("Back", model::backToGroups, primary = false)
-                Text(group, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = model::search,
-                label = { Text("Search ${if (showsTracks) "tracks" else section.label.lowercase()}") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                shape = MaterialTheme.shapes.medium,
-            )
-            HowlButton(if (descending) "Z–A" else "A–Z", model::toggleSort, primary = false)
-        }
-
         when (val data = result) {
-            LibraryResults.Loading -> CircularProgressIndicator()
-            LibraryResults.Error -> {
-                Text("Could not load the library.")
-                HowlButton("Retry", model::retry)
+            LibraryResults.Loading -> item { CircularProgressIndicator() }
+            LibraryResults.Error -> item {
+                Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
+                    Text("Could not load the library.")
+                    HowlButton("Retry", model::retry)
+                }
             }
             is LibraryResults.Loaded -> {
                 if (data.rows.isEmpty()) {
-                    Text(
-                        when {
-                            query.isNotBlank() -> "No results for “$query”."
-                            showsTracks -> "No WAV or FLAC tracks yet. Scan music to index playable files."
-                            else -> "No ${section.label.lowercase()} found."
-                        },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    key(section, group, query, descending) {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(vertical = HowlSpacing.Small),
-                            verticalArrangement = Arrangement.spacedBy(HowlSpacing.ExtraSmall),
-                        ) {
-                            items(data.rows, key = { it.id }) { row ->
-                                LibraryItem(row, if (showsTracks) onPlayNext else null, if (showsTracks) onPlay else model::openGroup)
-                            }
-                            if (data.hasMore) item { HowlButton("Load more", model::loadMore, primary = false) }
-                        }
+                    item {
+                        Text(
+                            when {
+                                query.isNotBlank() -> "No results for “$query”."
+                                showsTracks -> "No playable tracks yet. Scan music to index WAV, FLAC, or MP3."
+                                else -> "No ${section.label.lowercase()} found."
+                            },
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
+                } else {
+                    items(data.rows, key = { it.id }) { row ->
+                        LibraryItem(row, if (showsTracks) onPlayNext else null, if (showsTracks) onPlay else model::openGroup)
+                    }
+                    if (data.hasMore) item { HowlButton("Load more", model::loadMore, primary = false) }
                 }
             }
         }

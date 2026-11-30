@@ -20,6 +20,7 @@ import com.howl.music.bridge.AnalysisSnapshot
 import com.howl.music.data.db.LibraryRow
 import com.howl.music.data.db.HowlDatabase
 import com.howl.music.data.prefs.PreferencesRepository
+import com.howl.music.data.prefs.RepeatDefault
 import com.howl.music.media.HowlPlaybackService
 import com.howl.music.media.PlaybackAnalysis
 import com.howl.music.media.PlaybackOutputDiagnostics
@@ -32,8 +33,10 @@ import com.howl.music.ui.debug.ComponentGalleryActivity
 import com.howl.music.ui.debug.ScanActivity
 import com.howl.music.ui.eq.EqualizerViewModel
 import com.howl.music.ui.theme.HowlTheme
+import com.howl.music.ui.launch.HowlLaunchGate
 import com.howl.music.ui.nav.HowlNavHost
 import com.howl.music.ui.player.PlaybackUiState
+import com.howl.music.ui.player.RepeatUiMode
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -63,39 +66,43 @@ class MainActivity : ComponentActivity() {
         setContent {
             val reduceMotion = preferences.reducedMotion.collectAsStateWithLifecycle(initialValue = true).value
             HowlTheme(reduceMotion = reduceMotion) {
-                HowlNavHost(
-                    playback = playback.value,
-                    readAnalysis = ::readAnalysis,
-                    readOutputDiagnostics = ::readOutputDiagnostics,
-                    equalizer = equalizer,
-                    onToggle = ::togglePlayback,
-                    onPlayTrack = ::playTrack,
-                    onPlayNext = { queueTrack(it, PlaybackQueue.Action.AddNext) },
-                    queue = queue.value,
-                    queueMessage = queueMessage.value,
-                    onQueueMessageShown = { queueMessage.value = null },
-                    onQueueEdit = ::editQueue,
-                    onScan = { startActivity(Intent(this, ScanActivity::class.java)) },
-                    onSeek = ::seek,
-                    onSkipBack = { skip(back = true) },
-                    onSkipForward = { skip(back = false) },
-                    reduceMotionPreference = reduceMotion,
-                    onReduceMotionChange = { enabled -> lifecycleScope.launch { preferences.setReducedMotion(enabled) } },
-                    readPositionMs = { player.value?.currentPosition ?: 0L },
-                    debugTools = if (BuildConfig.DEBUG) {
-                        {
-                            HowlButton("Scan music", { startActivity(Intent(this@MainActivity, ScanActivity::class.java)) }, primary = false)
-                            HowlButton("Artwork preview", { startActivity(Intent(this@MainActivity, ArtworkPreviewActivity::class.java)) }, primary = false)
-                            HowlButton("Component gallery", { startActivity(Intent(this@MainActivity, ComponentGalleryActivity::class.java)) }, primary = false)
-                            HowlButton(
-                                label = "Engine diagnostics",
-                                onClick = ::openDiagnostics,
-                                enabled = playback.value.canToggle,
-                                primary = false,
-                            )
-                        }
-                    } else null,
-                )
+                HowlLaunchGate {
+                    HowlNavHost(
+                        playback = playback.value,
+                        readAnalysis = ::readAnalysis,
+                        readOutputDiagnostics = ::readOutputDiagnostics,
+                        equalizer = equalizer,
+                        onToggle = ::togglePlayback,
+                        onPlayTrack = ::playTrack,
+                        onPlayNext = { queueTrack(it, PlaybackQueue.Action.AddNext) },
+                        queue = queue.value,
+                        queueMessage = queueMessage.value,
+                        onQueueMessageShown = { queueMessage.value = null },
+                        onQueueEdit = ::editQueue,
+                        onScan = { startActivity(Intent(this, ScanActivity::class.java)) },
+                        onSeek = ::seek,
+                        onSkipBack = { skip(back = true) },
+                        onSkipForward = { skip(back = false) },
+                        onCycleRepeat = ::cycleRepeat,
+                        onToggleShuffle = ::toggleShuffle,
+                        reduceMotionPreference = reduceMotion,
+                        onReduceMotionChange = { enabled -> lifecycleScope.launch { preferences.setReducedMotion(enabled) } },
+                        readPositionMs = { player.value?.currentPosition ?: 0L },
+                        debugTools = if (BuildConfig.DEBUG) {
+                            {
+                                HowlButton("Scan music", { startActivity(Intent(this@MainActivity, ScanActivity::class.java)) }, primary = false)
+                                HowlButton("Artwork preview", { startActivity(Intent(this@MainActivity, ArtworkPreviewActivity::class.java)) }, primary = false)
+                                HowlButton("Component gallery", { startActivity(Intent(this@MainActivity, ComponentGalleryActivity::class.java)) }, primary = false)
+                                HowlButton(
+                                    label = "Engine diagnostics",
+                                    onClick = ::openDiagnostics,
+                                    enabled = playback.value.canToggle,
+                                    primary = false,
+                                )
+                            }
+                        } else null,
+                    )
+                }
             }
         }
     }
@@ -163,6 +170,43 @@ class MainActivity : ComponentActivity() {
         player.value = controller
         equalizer.connect(controller)
         controller.addListener(listener)
+        lifecycleScope.launch { applyPlaybackPreferences(controller) }
+        updatePlayer(controller)
+    }
+
+    private suspend fun applyPlaybackPreferences(controller: MediaController) {
+        val prefs = preferences.get()
+        if (controller.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE) &&
+            controller.currentMediaItem?.mediaId != HowlPlaybackService.SAMPLE_MEDIA_ID
+        ) {
+            controller.repeatMode = prefs.repeat.toPlayerRepeat()
+        }
+        if (controller.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) {
+            controller.shuffleModeEnabled = prefs.shuffle
+        }
+        if (player.value === controller) updatePlayer(controller)
+    }
+
+    private fun cycleRepeat() {
+        val controller = player.value ?: return
+        if (!controller.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE)) return
+        if (controller.currentMediaItem?.mediaId == HowlPlaybackService.SAMPLE_MEDIA_ID) return
+        val next = when (controller.repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        controller.repeatMode = next
+        lifecycleScope.launch { preferences.setRepeat(next.toRepeatDefault()) }
+        updatePlayer(controller)
+    }
+
+    private fun toggleShuffle() {
+        val controller = player.value ?: return
+        if (!controller.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE)) return
+        val enabled = !controller.shuffleModeEnabled
+        controller.shuffleModeEnabled = enabled
+        lifecycleScope.launch { preferences.setShuffle(enabled) }
         updatePlayer(controller)
     }
 
@@ -220,11 +264,12 @@ class MainActivity : ComponentActivity() {
             if (player.value === controller) {
                 val result = runCatching { future.get() }.getOrNull()
                 if (result?.resultCode != SessionResult.RESULT_SUCCESS) {
-                    queueMessage.value = when (result?.resultCode) {
-                        SessionResult.RESULT_ERROR_IO ->
-                            "Couldn’t copy track for playback (permission or storage)."
-                        else -> "Couldn’t update the queue."
-                    }
+                    queueMessage.value = result?.extras?.getString(PlaybackQueue.ERROR_MESSAGE)
+                        ?: when (result?.resultCode) {
+                            SessionResult.RESULT_ERROR_IO ->
+                                "Couldn’t copy track for playback (permission or storage)."
+                            else -> "Couldn’t update the queue."
+                        }
                 }
             }
         }, ContextCompat.getMainExecutor(this))
@@ -253,10 +298,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startPlayback(player: Player) {
-        player.repeatMode = if (player.currentMediaItem?.mediaId == HowlPlaybackService.SAMPLE_MEDIA_ID) {
-            Player.REPEAT_MODE_ONE
-        } else {
-            Player.REPEAT_MODE_OFF
+        if (player.currentMediaItem?.mediaId == HowlPlaybackService.SAMPLE_MEDIA_ID) {
+            player.repeatMode = Player.REPEAT_MODE_ONE
         }
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
         player.play()
@@ -309,6 +352,11 @@ class MainActivity : ComponentActivity() {
             player.isCommandAvailable(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
         val next = hasTimeline && player.hasNextMediaItem() &&
             player.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+        val upcomingCount = if (hasTimeline) {
+            (player.mediaItemCount - currentIndex - 1).coerceAtLeast(0)
+        } else {
+            queue.value.upcoming.size
+        }
         playback.value = PlaybackUiState(
             hasPreviousTrack = previous,
             hasNextTrack = next,
@@ -335,6 +383,31 @@ class MainActivity : ComponentActivity() {
             canSeek = readyForCommands && player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM),
             isPlaying = player.isPlaying,
             positionMs = player.currentPosition,
+            repeatMode = player.repeatMode.toRepeatUi(),
+            shuffleEnabled = player.shuffleModeEnabled,
+            canSetRepeat = readyForCommands &&
+                player.isCommandAvailable(Player.COMMAND_SET_REPEAT_MODE) &&
+                item?.mediaId != HowlPlaybackService.SAMPLE_MEDIA_ID,
+            canSetShuffle = readyForCommands && player.isCommandAvailable(Player.COMMAND_SET_SHUFFLE_MODE),
+            upcomingCount = upcomingCount,
         )
     }
+}
+
+private fun RepeatDefault.toPlayerRepeat(): Int = when (this) {
+    RepeatDefault.Off -> Player.REPEAT_MODE_OFF
+    RepeatDefault.One -> Player.REPEAT_MODE_ONE
+    RepeatDefault.All -> Player.REPEAT_MODE_ALL
+}
+
+private fun Int.toRepeatDefault(): RepeatDefault = when (this) {
+    Player.REPEAT_MODE_ONE -> RepeatDefault.One
+    Player.REPEAT_MODE_ALL -> RepeatDefault.All
+    else -> RepeatDefault.Off
+}
+
+private fun Int.toRepeatUi(): RepeatUiMode = when (this) {
+    Player.REPEAT_MODE_ONE -> RepeatUiMode.One
+    Player.REPEAT_MODE_ALL -> RepeatUiMode.All
+    else -> RepeatUiMode.Off
 }

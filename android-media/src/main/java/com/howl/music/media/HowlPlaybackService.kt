@@ -21,6 +21,8 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
 import com.google.common.util.concurrent.SettableFuture
 import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.Executors
 
@@ -233,7 +235,9 @@ class HowlPlaybackService : MediaSessionService() {
                 stageTrack(entry, uri)
             } catch (failure: Exception) {
                 Log.w(TAG, "Queue staging failed", failure)
-                result.set(SessionResult(SessionResult.RESULT_ERROR_IO))
+                result.set(SessionResult(SessionResult.RESULT_ERROR_IO, Bundle().apply {
+                    putString(PlaybackQueue.ERROR_MESSAGE, failure.message ?: STAGING_FAILED_MESSAGE)
+                }))
                 return@execute
             }
             mainExecutor.execute {
@@ -272,27 +276,52 @@ class HowlPlaybackService : MediaSessionService() {
         var file: File? = null
         try {
             stagedSources.mkdirs()
-            file = File.createTempFile("track-", ".audio", stagedSources)
-            checkNotNull(contentResolver.openInputStream(uri)) {
-                "Couldn’t open MediaStore stream"
-            }.use { input ->
+            // Keep a real extension so openDecoder can fall back on suffix when magic is weak.
+            file = File.createTempFile("track-", stagingSuffix(mime), stagedSources)
+            val source = try {
+                checkNotNull(contentResolver.openInputStream(uri)) {
+                    "Android’s music library couldn’t open this track. Try scanning again."
+                }
+            } catch (failure: FileNotFoundException) {
+                throw IllegalStateException(
+                    "This track is no longer available at its library location. Scan music again.", failure,
+                )
+            }
+            source.use { input ->
                 file.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
+                    var written = 0L
                     while (!destroying && !Thread.currentThread().isInterrupted) {
                         val size = input.read(buffer)
                         if (size < 0) break
                         output.write(buffer, 0, size)
+                        written += size
                     }
                     check(!destroying && !Thread.currentThread().isInterrupted) { "Source staging cancelled" }
+                    check(written > 0L) { "This track contains no readable audio data." }
                 }
             }
+            Log.i(TAG, "Staged ${file.length()} bytes → ${file.absolutePath}")
             return item.buildUpon().setUri(Uri.fromFile(file)).build()
         } catch (failure: Exception) {
             file?.delete()
             Log.w(TAG, "Could not stage the selected track mime=$mime name=$displayName", failure)
             // Fail closed: never hand content:// to the path-based engine load.
-            throw IllegalStateException(STAGING_FAILED_MESSAGE, failure)
+            val message = when (failure) {
+                is SecurityException -> "Howl lost access to this track. Check the app’s music permission."
+                is IOException -> "Howl couldn’t read or copy this track. Check that it’s available and there’s free storage."
+                is IllegalStateException -> failure.message ?: STAGING_FAILED_MESSAGE
+                else -> STAGING_FAILED_MESSAGE
+            }
+            throw IllegalStateException(message, failure)
         }
+    }
+
+    private fun stagingSuffix(mime: String?): String = when (mime?.lowercase()) {
+        "audio/mpeg", "audio/mp3", "audio/x-mpeg", "audio/x-mp3" -> ".mp3"
+        "audio/flac", "audio/x-flac" -> ".flac"
+        "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave" -> ".wav"
+        else -> ".audio"
     }
 
     private fun trackMeta(uri: Uri): Pair<String?, String?> {

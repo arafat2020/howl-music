@@ -3,6 +3,7 @@ add_library(howl_audio_engine STATIC
     src/engine_smoke.cpp
     src/wav_decoder.cpp
     src/flac_decoder.cpp
+    src/mediacodec_decoder.cpp
     src/decoder_factory.cpp
     src/pcm_ring_buffer.cpp
     src/decode_worker.cpp
@@ -29,4 +30,13 @@ if(ANDROID)
         PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR}/../audio-android/include
     )
+    # Tier B MPEG audio via NDK MediaExtractor + MediaCodec.
+    find_library(mediandk-lib mediandk)
+    find_library(android-log-lib log)
+    if(mediandk-lib)
+        target_link_libraries(howl_audio_engine PUBLIC ${mediandk-lib})
+    endif()
+    if(android-log-lib)
+        target_link_libraries(howl_audio_engine PUBLIC ${android-log-lib})
+    endif()
 endif()

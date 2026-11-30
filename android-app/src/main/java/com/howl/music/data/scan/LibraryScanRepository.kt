@@ -38,7 +38,7 @@ internal class LibraryScanRepository(private val db: HowlDatabase) {
             if (batch.size == BATCH_SIZE) flush()
         }
         flush()
-        // Drop rows the scanner no longer emits (e.g. prior MP3/AAC index after WAV/FLAC filter).
+        // Drop rows the scanner no longer emits (format filter / full reindex).
         pruneMissing(seenUris)
         emit(ScanProgress.Complete(processed, dao.trackCount()))
     }.flowOn(Dispatchers.IO)

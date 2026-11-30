@@ -87,21 +87,13 @@ Severity: **Critical** = blocks “feels like a serious player while listening�
 
 Goal: while a track is playing, Howl should feel as **controllable and trustworthy** as Poweramp’s listening surfaces—without becoming Poweramp visually.
 
-### A1 — Now Playing transport density — Critical
+### A1 — Now Playing transport density — Critical — **Done (2026-11-30)**
 
-**Gap:** Controls are labeled text buttons (`Previous` / `Play` / `Next` / `Queue` / `Visualizer`). Shuffle and repeat are not exposed though prefs/engine can support them. When the queue has no prev/next item, skip falls back to −5 s / +15 s without a clear mode indicator.
+Icon transport with shuffle/repeat (prefs-backed), queue glyph, and distinct seek vs track-skip glyphs when the queue has no neighbor.
 
-**Target:** Icon-first transport row; visible shuffle + repeat; always-visible queue affordance; optional seek-mode vs track-skip clarity; keep reduced-motion art behavior.
+### A2 — Mini player as command strip — High — **Done (2026-11-30)**
 
-**Hooks:** Extend Phase 6.4; reuse `PreferencesRepository` repeat/shuffle.
-
-### A2 — Mini player as command strip — High
-
-**Gap:** Only Play/Pause. No scrublet, next, or queue depth cue. Status string often dominates over artist.
-
-**Target:** Art · title/artist · optional thin progress · play + next; long-press or chevron still opens Now Playing.
-
-**Hooks:** Phase 6.2 refresh.
+Art · title/artist (errors still win) · thin progress · next + play; chevron opens Now Playing.
 
 ### A3 — EQ modes + Parametric UX — Critical
 

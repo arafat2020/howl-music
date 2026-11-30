@@ -12,4 +12,5 @@ object PlaybackQueue {
     const val ENTRY_ID = "entryId"
     const val TARGET_ID = "targetId"
     const val MEDIA = "media"
+    const val ERROR_MESSAGE = "errorMessage"
 }

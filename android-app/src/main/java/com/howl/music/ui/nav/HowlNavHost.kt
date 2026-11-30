@@ -102,6 +102,8 @@ internal fun HowlNavHost(
     onSeek: (String, Long) -> Unit,
     onSkipBack: () -> Unit,
     onSkipForward: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleShuffle: () -> Unit,
     reduceMotionPreference: Boolean,
     onReduceMotionChange: (Boolean) -> Unit,
     readPositionMs: () -> Long,
@@ -127,10 +129,12 @@ internal fun HowlNavHost(
             if (route != NOW_PLAYING && route != QUEUE && route != VISUALIZER && route != DIAGNOSTICS) {
                 Column {
                     MiniPlayer(
-                        playback,
-                        onToggle,
-                        { nav.navigate(NOW_PLAYING) { launchSingleTop = true } },
-                        Modifier.padding(horizontal = HowlSpacing.Large, vertical = HowlSpacing.Small),
+                        playback = playback,
+                        readPositionMs = readPositionMs,
+                        onToggle = onToggle,
+                        onSkipForward = onSkipForward,
+                        onExpand = { nav.navigate(NOW_PLAYING) { launchSingleTop = true } },
+                        modifier = Modifier.padding(horizontal = HowlSpacing.Large, vertical = HowlSpacing.Small),
                     )
                     Tabs(route) { tab ->
                         if (route != tab.route) {
@@ -212,6 +216,8 @@ internal fun HowlNavHost(
                     onSeek = onSeek,
                     onSkipBack = onSkipBack,
                     onSkipForward = onSkipForward,
+                    onCycleRepeat = onCycleRepeat,
+                    onToggleShuffle = onToggleShuffle,
                     onBack = { nav.popBackStack() },
                     onQueue = { nav.navigate(QUEUE) { launchSingleTop = true } },
                     onVisualizer = { nav.navigate(VISUALIZER) { launchSingleTop = true } },

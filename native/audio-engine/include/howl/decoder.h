@@ -60,8 +60,11 @@ std::unique_ptr<IDecoder> createWavDecoder();
 /** Factory for the Phase 2.4 FLAC implementation (dr_flac). */
 std::unique_ptr<IDecoder> createFlacDecoder();
 
+/** Factory for Tier B MPEG audio via MediaCodec (Android) / stub (host). */
+std::unique_ptr<IDecoder> createMediaCodecDecoder();
+
 /**
- * Open a decoder by sniffing magic bytes / extension (Phase 2.4).
+ * Open a decoder by sniffing magic bytes / extension (Phase 2.4 + Tier B MP3).
  * On failure returns nullptr and writes Status to statusOut when non-null.
  */
 std::unique_ptr<IDecoder> openDecoder(const char* path, Status* statusOut = nullptr);

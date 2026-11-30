@@ -9,8 +9,9 @@
 
 | Tier | Formats | Implementation | When |
 |------|---------|----------------|------|
-| A (now) | WAV (PCM16 / float32), **FLAC** | `WavDecoder` + `FlacDecoder` (`dr_flac`) behind `openDecoder(path)` | Phase 2.4 |
-| B (later) | MP3 / AAC / ALAC / etc. | Prefer **Android MediaCodec + MediaExtractor** on a decode worker thread; optional thin FFmpeg only if coverage gaps remain | After Media3 / library scan |
+| A | WAV (PCM16 / float32), **FLAC** | `WavDecoder` + `FlacDecoder` (`dr_flac`) behind `openDecoder(path)` | Phase 2.4 |
+| B (partial) | **MP3** | Android **MediaCodec + MediaExtractor** (`MediaCodecDecoder`) on the decode worker | 2026-11-30 |
+| B (later) | AAC / ALAC / etc. | Same MediaCodec path; optional thin FFmpeg only if coverage gaps remain | Open |
 
 Engine stays codec-agnostic via `IDecoder`. No decode on the audio callback.
 
@@ -46,12 +47,13 @@ Oboe still opens at device rate. Phase 2.4 **does not** ship a resampler: files 
 3. When MediaCodec path lands: document Android SDK terms only (no extra codec binary).
 4. If FFmpeg is ever linked: pin LGPL build flags, disable GPL components, and ship corresponding notices + source offer process.
 
-## Supported formats (Phase 2.4)
+## Supported formats
 
 | Extension / container | Decoder | Channels | Notes |
 |-----------------------|---------|----------|-------|
 | `.wav` | `WavDecoder` | 1–2 (engine requires 2) | PCM16, float32 |
 | `.flac` | `FlacDecoder` | 1–2 (engine requires 2) | Via `dr_flac` |
+| `.mp3` / MPEG audio | `MediaCodecDecoder` | 1–2 (mono upmixed to stereo) | Android only; host → `UnsupportedFormat` |
 | other | — | — | `UnsupportedFormat` / open failure |
 
-Probe order: magic bytes (`fLaC`, `RIFF….WAVE`), then extension fallback.
+Probe order: magic bytes (`fLaC`, `RIFF….WAVE`, `ID3` / MPEG frame sync), then extension fallback. Staged MediaStore copies often use a `.audio` suffix, so Android also tries MediaCodec when magic is ambiguous.

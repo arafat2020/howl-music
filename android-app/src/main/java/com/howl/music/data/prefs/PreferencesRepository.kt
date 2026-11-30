@@ -22,6 +22,14 @@ class PreferencesRepository(private val db: HowlDatabase) {
         save(get().copy(reducedMotion = enabled))
     }
 
+    suspend fun setRepeat(repeat: RepeatDefault) = db.withTransaction {
+        save(get().copy(repeat = repeat))
+    }
+
+    suspend fun setShuffle(enabled: Boolean) = db.withTransaction {
+        save(get().copy(shuffle = enabled))
+    }
+
     suspend fun get(): PlaybackPreferences {
         val row = dao.get() ?: return PlaybackPreferences()
         return PlaybackPreferences(

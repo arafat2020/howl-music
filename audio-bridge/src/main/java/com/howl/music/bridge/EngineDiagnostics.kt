@@ -23,7 +23,7 @@ data class EngineDiagnostics(
     val platformXruns: Long = -1,
 
 ) {
-    enum class SourceCodec { Unknown, WAV, FLAC }
+    enum class SourceCodec { Unknown, WAV, FLAC, MP3 }
 
     fun formatLines(): String = buildString {
         if (sourceCodec != SourceCodec.Unknown) {

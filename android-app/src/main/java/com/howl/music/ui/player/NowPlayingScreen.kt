@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -44,9 +45,10 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.howl.music.ui.components.AlbumArt
 import com.howl.music.ui.components.HowlButton
+import com.howl.music.ui.components.HowlIconButton
 import com.howl.music.ui.components.HowlSlider
-import com.howl.music.ui.theme.HowlSpacing
 import com.howl.music.ui.theme.HowlMotion
+import com.howl.music.ui.theme.HowlSpacing
 import com.howl.music.ui.theme.LocalMotionMode
 import com.howl.music.ui.theme.MotionMode
 import kotlinx.coroutines.delay
@@ -60,6 +62,8 @@ internal fun NowPlayingScreen(
     onSeek: (String, Long) -> Unit,
     onSkipBack: () -> Unit,
     onSkipForward: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleShuffle: () -> Unit,
     onBack: () -> Unit,
     onQueue: () -> Unit,
     onVisualizer: () -> Unit,
@@ -67,7 +71,7 @@ internal fun NowPlayingScreen(
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val artworkLimit = (maxHeight * 0.43f).coerceIn(128.dp, 360.dp)
+        val artworkLimit = (maxHeight * 0.38f).coerceIn(128.dp, 360.dp)
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HowlSpacing.Screen),
             verticalArrangement = Arrangement.spacedBy(HowlSpacing.Large),
@@ -77,14 +81,17 @@ internal fun NowPlayingScreen(
                 horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HowlButton("Back", onBack, primary = false)
+                HowlIconButton("Back", onBack) { BackGlyph() }
                 Text(
                     "Now Playing",
                     style = typography.titleMedium,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
-                HowlButton("Queue", onQueue, primary = false)
+                HowlIconButton(
+                    label = if (playback.upcomingCount > 0) "Queue, ${playback.upcomingCount} upcoming" else "Queue",
+                    onClick = onQueue,
+                ) { QueueGlyph() }
             }
             NowPlayingArtwork(playback.artworkTrackUri, artworkLimit)
             Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.ExtraSmall)) {
@@ -104,21 +111,92 @@ internal fun NowPlayingScreen(
                 }
             }
             PlaybackProgress(playback, readPositionMs, onSeek)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
-                verticalAlignment = Alignment.CenterVertically,
+            TransportRow(
+                playback = playback,
+                onToggle = onToggle,
+                onSkipBack = onSkipBack,
+                onSkipForward = onSkipForward,
+                onCycleRepeat = onCycleRepeat,
+                onToggleShuffle = onToggleShuffle,
+                onVisualizer = onVisualizer,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TransportRow(
+    playback: PlaybackUiState,
+    onToggle: () -> Unit,
+    onSkipBack: () -> Unit,
+    onSkipForward: () -> Unit,
+    onCycleRepeat: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onVisualizer: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(HowlSpacing.Medium),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Large),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HowlIconButton(
+                label = if (playback.hasPreviousTrack) "Previous track" else "Skip back 5 seconds",
+                onClick = onSkipBack,
+                enabled = playback.canSkipBack,
             ) {
-                HowlButton(if (playback.hasPreviousTrack) "Previous" else "−5 s", onSkipBack,
-                    modifier = Modifier.weight(1f).semantics { contentDescription = if (playback.hasPreviousTrack) "Previous track" else "Skip back 5 seconds" },
-                    enabled = playback.canSkipBack, primary = false)
-                HowlButton(if (playback.playRequested) "Pause" else "Play", onToggle,
-                    modifier = Modifier.weight(1.15f), enabled = playback.canToggle)
-                HowlButton(if (playback.hasNextTrack) "Next" else "+15 s", onSkipForward,
-                    modifier = Modifier.weight(1f).semantics { contentDescription = if (playback.hasNextTrack) "Next track" else "Skip forward 15 seconds" },
-                    enabled = playback.canSkipForward, primary = false)
+                if (playback.hasPreviousTrack) {
+                    SkipBackGlyph()
+                } else {
+                    Text("−5 s", style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.clearAndSetSemantics {})
+                }
             }
-            HowlButton("Visualizer", onVisualizer, Modifier.fillMaxWidth(), primary = false)
+            HowlIconButton(
+                label = if (playback.playRequested) "Pause" else "Play",
+                onClick = onToggle,
+                modifier = Modifier.size(68.dp),
+                enabled = playback.canToggle,
+                primary = true,
+            ) { PlayPauseGlyph(playback.playRequested, Modifier.size(30.dp)) }
+            HowlIconButton(
+                label = if (playback.hasNextTrack) "Next track" else "Skip forward 15 seconds",
+                onClick = onSkipForward,
+                enabled = playback.canSkipForward,
+            ) {
+                if (playback.hasNextTrack) {
+                    SkipForwardGlyph()
+                } else {
+                    Text("+15 s", style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.clearAndSetSemantics {})
+                }
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HowlIconButton(
+                label = if (playback.shuffleEnabled) "Disable shuffle" else "Enable shuffle",
+                onClick = onToggleShuffle,
+                enabled = playback.canSetShuffle,
+                active = playback.shuffleEnabled,
+            ) { ShuffleGlyph() }
+            HowlButton("Visualizer", onVisualizer, Modifier.weight(1f), primary = false)
+            HowlIconButton(
+                label = when (playback.repeatMode) {
+                    RepeatUiMode.Off -> "Repeat off"
+                    RepeatUiMode.All -> "Repeat all"
+                    RepeatUiMode.One -> "Repeat one"
+                },
+                onClick = onCycleRepeat,
+                enabled = playback.canSetRepeat,
+                active = playback.repeatMode != RepeatUiMode.Off,
+            ) { RepeatGlyph(playback.repeatMode) }
         }
     }
 }

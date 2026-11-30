@@ -150,17 +150,30 @@ If `mime_type` is `audio/mpeg` / `audio/mp4` / `audio/aac`, that confirms Gate 3
 
 | Priority | Change | Status |
 |----------|--------|--------|
-| P0 | Filter MediaStore scan to WAV/FLAC MIME types; prune stale non-matching rows on completed scan | **Done** (2026-11-30) |
+| P0 | Filter MediaStore scan to playable MIME types; prune stale rows on completed scan | **Done** (WAV/FLAC, then +MP3) |
 | P0 | Human error for `UnsupportedFormat` / staging failures instead of raw status names | **Done** |
 | P1 | Staging fail-closed (never hand `content://` to `loadCurrentItem`); log MIME + display name | **Done** |
-| P2 | Mono → clearer message; optional upmix later | Open |
 | P2 | Broader MediaStore URI acceptance if OEMs break the 4-segment assumption | Open |
-| Later | MediaCodec Tier B for MP3/AAC (decoder-strategy) | Open |
+| Tier B | MediaCodec MP3 (`MediaCodecDecoder`) | **Done** (2026-11-30); AAC still open |
 
-**Wave A UI** can proceed once a device rescan shows only playable tracks. Compressed libraries stay empty until Tier B.
+**On device:** reinstall → **Scan music** again so MP3 rows return to Library.
 
 ---
 
 ## Relation to UI audit
 
 [ui-poweramp-parity.md](ui-poweramp-parity.md) Wave A assumes listening works. **Unblock load/format before or in parallel with A1–A2**, or restrict the demo library to WAV/FLAC and label that clearly in Library.
+
+## Poweramp native media-open comparison
+
+Ghidra 12.1.4, Poweramp build 1038, ARM64 audio core. The analysis uses the APK and ELF identities recorded in the [DSP reference notes](../decisions/poweramp-dsp-reference.md). Addresses below are Ghidra addresses with import base `0x100000`.
+
+| Evidence | Observed behavior |
+|---|---|
+| `0x003dbf30` and `0x003dc144`, JNI tables for `native_open_fd` and `native_open_fd_str` | Open filesystem inputs and return descriptors or open errors. |
+| `0x00408b40`, FFmpeg decoder open path | Duplicates a supplied descriptor, examines it with `fstat`, and checks the current seek position for a regular file. The function has a custom AVIO path and calls `avformat_open_input`, `avformat_find_stream_info` and `avcodec_open2`. |
+| `0x004104f0`, Musepack open path | Has separate branches for opening a path and duplicating an existing descriptor before wrapping it with `fdopen`. |
+
+The static trace establishes descriptor-based paths and container/codec negotiation. It does not establish which path Poweramp chose for a particular library track or prove the cause of a Howl failure on a phone. Howl currently stages MediaStore bytes in a cache file before the native engine sees them. The MP3 decoder already passes a descriptor to Android’s extractor, but that descriptor refers to the staged cache file.
+
+A descriptor-first Howl path would retain the provider's offset and length, test seekability, and keep an owned descriptor for each decoder lifetime. Copying remains a fallback for providers that cannot supply a seekable descriptor. That change needs playback, seek, gapless and cleanup coverage across providers. The current diagnostic change identifies media permission, a stale library location, a staging I/O failure, native decoder rejection, or output-device open failure in the app.

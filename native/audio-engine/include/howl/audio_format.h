@@ -15,7 +15,7 @@ enum class SampleType : int32_t {
  * Decoders always deliver interleaved Float32 to the engine via read().
  * sampleType/bitsPerSample describe the *source* file encoding.
  */
-enum class SourceCodec : int32_t { Unknown, Wav, Flac };
+enum class SourceCodec : int32_t { Unknown, Wav, Flac, Mp3 };
 
 struct AudioFormat {
     int32_t sampleRate{0};

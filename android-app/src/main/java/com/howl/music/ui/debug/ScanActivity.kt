@@ -93,7 +93,7 @@ class ScanActivity : ComponentActivity() {
                     message.value = when (progress) {
                         is ScanProgress.Indexing -> "Indexed ${progress.processed} tracks…"
                         is ScanProgress.Complete ->
-                            "Scan complete. Found ${progress.processed} WAV/FLAC tracks. Library total ${progress.librarySize}."
+                            "Scan complete. Found ${progress.processed} playable tracks. Library total ${progress.librarySize}."
                     }
                 }
             } catch (cancelled: CancellationException) {

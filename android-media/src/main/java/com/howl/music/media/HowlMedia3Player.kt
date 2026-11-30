@@ -17,7 +17,7 @@ import com.howl.music.bridge.HowlEngine
 import com.howl.music.bridge.TransportSnapshot
 
 /**
- * Playlist-backed Media3 player for local stereo WAV and FLAC files. Owns one HowlEngine.
+ * Playlist-backed Media3 player for local stereo WAV, FLAC, and MP3. Owns one HowlEngine.
  * Create, command, and release it on [looper]. Commands run synchronously on that thread.
  */
 @UnstableApi
@@ -107,6 +107,7 @@ class HowlMedia3Player internal constructor(
         )
     }
     private var repeatMode = Player.REPEAT_MODE_OFF
+    private var shuffleModeEnabled = false
     private var started = false
     private var error: PlaybackException? = null
     private var durationMs = C.TIME_UNSET
@@ -140,7 +141,8 @@ class HowlMedia3Player internal constructor(
         val commands = Player.Commands.Builder()
             .addAll(Player.COMMAND_RELEASE, Player.COMMAND_SET_MEDIA_ITEM,
                 Player.COMMAND_GET_CURRENT_MEDIA_ITEM, Player.COMMAND_GET_TIMELINE,
-                Player.COMMAND_GET_METADATA, Player.COMMAND_SET_REPEAT_MODE)
+                Player.COMMAND_GET_METADATA, Player.COMMAND_SET_REPEAT_MODE,
+                Player.COMMAND_SET_SHUFFLE_MODE)
             .apply {
                 if (playingIndex >= 0) {
                     addAll(Player.COMMAND_PREPARE, Player.COMMAND_PLAY_PAUSE, Player.COMMAND_STOP,
@@ -169,6 +171,7 @@ class HowlMedia3Player internal constructor(
             .setCurrentMediaItemIndex(playingIndex)
             .setPlaybackState(playbackState)
             .setRepeatMode(repeatMode)
+            .setShuffleModeEnabled(shuffleModeEnabled)
             .setPlayWhenReady(playWhenReady, playWhenReadyReason)
             .setPlayerError(error)
             .setContentPositionMs(position)
@@ -377,6 +380,27 @@ class HowlMedia3Player internal constructor(
         setNativeRepeatMode(repeatMode)
     }
 
+    override fun handleSetShuffleModeEnabled(shuffleModeEnabled: Boolean): ListenableFuture<*> = command {
+        this.shuffleModeEnabled = shuffleModeEnabled
+        if (shuffleModeEnabled) shuffleUpcoming()
+        else prime(successor(playlist, repeatMode))
+        publishedTimeline = null
+    }
+
+    /** Fisher–Yates the upcoming tail so Next stays random without touching the current track. */
+    private fun shuffleUpcoming() {
+        val index = currentIndex
+        if (index < 0 || index >= playlist.lastIndex) return
+        val upcoming = playlist.subList(index + 1, playlist.size)
+        for (i in upcoming.lastIndex downTo 1) {
+            val j = (0..i).random()
+            val swap = upcoming[i]
+            upcoming[i] = upcoming[j]
+            upcoming[j] = swap
+        }
+        prime(successor(playlist, repeatMode))
+    }
+
     private fun setNativeRepeatMode(repeatMode: Int) {
         val accepted = prime(successor(playlist, repeatMode))
         checkStatus(
@@ -545,9 +569,11 @@ class HowlMedia3Player internal constructor(
 
     private fun humanStatusMessage(operation: String, statusName: String): String = when (statusName) {
         "UnsupportedFormat" ->
-            "This format isn’t supported yet. Howl plays stereo WAV and FLAC."
+            "This format isn’t supported yet. Howl plays stereo WAV, FLAC, and MP3."
         "FileOpenFailed" ->
-            "Couldn’t open the audio file."
+            "The audio decoder couldn’t open this file. The file may be damaged or its encoding may be unsupported."
+        "DeviceOpenFailed" ->
+            "The track was read, but Android couldn’t open the audio output. Try the phone speaker or reconnect your output device."
         else -> "$operation failed ($statusName)"
     }
 
