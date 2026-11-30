@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -33,13 +34,20 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.util.UnstableApi
 import com.howl.music.bridge.EqState
+import com.howl.music.bridge.HowlEngine
 import com.howl.music.media.PlaybackEqualizer
+import com.howl.music.media.PlaybackOutputDiagnostics
 import com.howl.music.ui.components.HowlButton
 import com.howl.music.ui.components.HowlSlider
 import com.howl.music.ui.theme.HowlSpacing
+import kotlinx.coroutines.delay
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private val frequencyLabels = listOf(
@@ -49,11 +57,26 @@ private val frequencyLabels = listOf(
 
 @UnstableApi
 @Composable
-internal fun EqualizerScreen(model: EqualizerViewModel) {
+internal fun EqualizerScreen(
+    model: EqualizerViewModel,
+    readOutputDiagnostics: suspend () -> PlaybackOutputDiagnostics?,
+) {
     val state by model.state.collectAsStateWithLifecycle()
     val settings = state.settings
     val gains = settings.gains
     val bands = remember(gains) { gains.bandsDb }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val streamRate by produceState<Int?>(null, state.connected, lifecycle, readOutputDiagnostics) {
+        value = null
+        if (state.connected) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    value = readOutputDiagnostics()?.streamRate?.takeIf { it > 40 }
+                    delay(500)
+                }
+            }
+        }
+    }
     var showPresets by rememberSaveable { mutableStateOf(false) }
     var showSave by rememberSaveable { mutableStateOf(false) }
     var presetName by rememberSaveable { mutableStateOf("") }
@@ -90,7 +113,13 @@ internal fun EqualizerScreen(model: EqualizerViewModel) {
             }
             state.error?.let { Text(it, color = colors.error) }
         }
-        item { GainGuide(settings, bands) }
+        item {
+            GraphicResponse(
+                settings = settings,
+                streamRate = streamRate,
+                applying = state.applying,
+            )
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
                 HowlButton("Presets", { showPresets = true }, Modifier.weight(1f), enabled = state.connected)
@@ -190,29 +219,56 @@ private fun GainSlider(label: String, gain: Float, range: ClosedFloatingPointRan
 }
 
 @Composable
-private fun GainGuide(settings: PlaybackEqualizer.Settings, bands: FloatArray) {
+private fun GraphicResponse(settings: PlaybackEqualizer.Settings, streamRate: Int?, applying: Boolean) {
     val colors = MaterialTheme.colorScheme
+    val rate = streamRate ?: 48_000
+    val maxFrequency = minOf(20_000f, rate / 2f)
+    val levels = remember(settings.gains, settings.enabled, rate) {
+        val frequencies = FloatArray(121) { index -> 20f * (maxFrequency / 20f).pow(index / 120f) }
+        frequencies[frequencies.lastIndex] = maxFrequency
+        if (settings.enabled) HowlEngine.graphicEqResponse(settings.gains, rate, frequencies)
+        else FloatArray(frequencies.size)
+    }
+    val extent = maxOf(12f, levels?.maxOfOrNull { kotlin.math.abs(it) } ?: 0f)
+    val range = (kotlin.math.ceil(extent / 6f) * 6f).roundToInt()
+    val maximumLabel = if (maxFrequency == 20_000f) "20 kHz" else "${maxFrequency.toInt()} Hz"
+    val status = when {
+        applying -> "Pending changes · $rate Hz"
+        !settings.enabled -> "Bypassed · 0 dB"
+        streamRate == null -> "Preview · 48 kHz reference"
+        else -> "$rate Hz stream · dB"
+    }
     Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
-        Text("Band gain guide", style = MaterialTheme.typography.titleSmall)
-        Text("Preamp + band settings · dB", style = MaterialTheme.typography.bodySmall,
+        Text("Frequency response", style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.semantics { heading() })
+        Text(if (levels == null) "Response unavailable" else status, style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant)
-        Canvas(Modifier.fillMaxWidth().height(88.dp).padding(horizontal = HowlSpacing.Small)) {
-            val zero = size.height / 2
-            val inset = 4.dp.toPx()
-            val path = Path()
-            drawLine(colors.outline, Offset(0f, zero), Offset(size.width, zero), 1.dp.toPx())
-            bands.forEachIndexed { index, band ->
-                val gain = if (settings.enabled) settings.gains.preampDb + band else 0f
-                val x = inset + (size.width - 2 * inset) * index / bands.lastIndex
-                val y = zero - gain / 36f * (zero - inset)
-                if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        if (levels != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.height(116.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                    Text("+$range", style = MaterialTheme.typography.labelSmall)
+                    Text("0", style = MaterialTheme.typography.labelSmall)
+                    Text("−$range", style = MaterialTheme.typography.labelSmall)
+                }
+                Canvas(Modifier.weight(1f).height(116.dp).padding(horizontal = HowlSpacing.Small)
+                    .semantics { stateDescription = "$status, gain scale plus or minus $range dB" }) {
+                    val zero = size.height / 2
+                    val inset = 6.dp.toPx()
+                    val path = Path()
+                    drawLine(colors.outline, Offset(0f, zero), Offset(size.width, zero), 1.dp.toPx())
+                    levels.forEachIndexed { index, gain ->
+                        val x = size.width * index / levels.lastIndex
+                        val y = zero - gain / range * (zero - inset)
+                        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    }
+                    drawPath(path, if (settings.enabled) colors.primary else colors.outline,
+                        style = Stroke(2.dp.toPx()))
+                }
             }
-            drawPath(path, if (settings.enabled) colors.primary else colors.outline,
-                style = Stroke(2.dp.toPx()))
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(frequencyLabels.first(), style = MaterialTheme.typography.labelSmall)
-            Text(frequencyLabels.last(), style = MaterialTheme.typography.labelSmall)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("20 Hz", style = MaterialTheme.typography.labelSmall)
+                Text(maximumLabel, style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
 }

@@ -174,7 +174,7 @@ internal fun HowlNavHost(
                 LibraryScreen(onPlay = onPlayTrack, onPlayNext = onPlayNext, onScan = onScan)
             }
             page(Tab.Equalizer.route) {
-                EqualizerScreen(equalizer)
+                EqualizerScreen(equalizer, readOutputDiagnostics)
             }
             page(Tab.Settings.route) {
                 Destination("Settings") {

@@ -208,6 +208,19 @@ class HowlEngine private constructor(
 
         fun libraryError(): String? = loadError
 
+        /** Steady-state response from the native Graphic EQ coefficients. */
+        fun graphicEqResponse(state: EqState, sampleRate: Int, frequenciesHz: FloatArray): FloatArray? =
+            if (loadError == null) nativeGraphicEqResponse(
+                state.preampDb, state.bandsDb, sampleRate, frequenciesHz,
+            ) else null
+
+        @JvmStatic private external fun nativeGraphicEqResponse(
+            preampDb: Float,
+            bandsDb: FloatArray,
+            sampleRate: Int,
+            frequenciesHz: FloatArray,
+        ): FloatArray?
+
         fun version(): String {
             loadError?.let { throw IllegalStateException(it) }
             return nativeVersion()

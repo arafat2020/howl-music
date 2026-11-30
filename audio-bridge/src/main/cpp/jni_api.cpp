@@ -1,9 +1,12 @@
 #include <jni.h>
 
 #include "howl/dsp/eq_state.h"
+#include "howl/dsp/graphic_eq.h"
 #include "howl/engine_api.h"
 #include "howl/status.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <new>
 #include <string>
@@ -230,6 +233,49 @@ Java_com_howl_music_bridge_HowlEngine_nativeApplyEqState(
     return callNative(env, [&] {
         return howl_engine_apply_eq_state(
             reinterpret_cast<HowlEngineHandle*>(handle), preampDb, gains, kBandCount);
+    });
+}
+
+JNIEXPORT jfloatArray JNICALL
+Java_com_howl_music_bridge_HowlEngine_nativeGraphicEqResponse(
+    JNIEnv* env, jclass /* bridge */, jfloat preampDb, jfloatArray bandsDb,
+    jint sampleRate, jfloatArray frequenciesHz) {
+    return callNative(env, [&]() -> jfloatArray {
+        constexpr jsize bandCount = static_cast<jsize>(howl::kEqBandCount);
+        constexpr jsize maxPoints = 256;
+        if (sampleRate <= 0 || bandsDb == nullptr || frequenciesHz == nullptr ||
+            env->GetArrayLength(bandsDb) != bandCount || !std::isfinite(preampDb)) {
+            return nullptr;
+        }
+        const jsize count = env->GetArrayLength(frequenciesHz);
+        if (count <= 0 || count > maxPoints) return nullptr;
+
+        std::array<jfloat, bandCount> gains{};
+        std::array<jfloat, maxPoints> points{};
+        env->GetFloatArrayRegion(bandsDb, 0, bandCount, gains.data());
+        env->GetFloatArrayRegion(frequenciesHz, 0, count, points.data());
+        if (env->ExceptionCheck()) return nullptr;
+
+        std::array<howl::BiquadCoefficients, bandCount> filters{};
+        for (jsize i = 0; i < bandCount; ++i) {
+            if (!std::isfinite(gains[i])) return nullptr;
+            filters[i] = howl::GraphicEq::responseCoefficients(
+                sampleRate, i, std::clamp(gains[i], -12.0f, 12.0f));
+        }
+        const double nyquist = sampleRate * 0.5;
+        for (jsize i = 0; i < count; ++i) {
+            const double frequency = points[i];
+            if (!std::isfinite(frequency) || frequency < 0 || frequency > nyquist) return nullptr;
+            double magnitude = 1.0;
+            for (const auto& filter : filters) {
+                if (filter != howl::BiquadCoefficients{}) magnitude *= filter.magnitude(sampleRate, frequency);
+            }
+            points[i] = static_cast<jfloat>(std::clamp(preampDb, -24.0f, 12.0f)
+                + 20.0 * std::log10(magnitude));
+        }
+        jfloatArray result = env->NewFloatArray(count);
+        if (result != nullptr) env->SetFloatArrayRegion(result, 0, count, points.data());
+        return result;
     });
 }
 

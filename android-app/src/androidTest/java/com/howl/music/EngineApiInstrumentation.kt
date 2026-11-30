@@ -96,6 +96,7 @@ class EngineApiInstrumentation : Instrumentation() {
                         verifyLifecycle(fixture)
                         result.putString("gapless", verifyGapless(fixture))
                         verifyCloseAndRestart(fixture)
+                        verifyGraphicResponse()
                         verifyMedia3(fixture)
                         verifyServicePlayback(fixture)
                     }
@@ -239,6 +240,19 @@ class EngineApiInstrumentation : Instrumentation() {
     }
 
     @UnstableApi
+    private fun verifyGraphicResponse() {
+        val frequencies = floatArrayOf(20f, 1_000f, 16_000f)
+        val preset = EqState(-3f, FloatArray(EqState.BAND_COUNT).also { it[5] = 12f })
+        for (rate in listOf(44_100, 48_000)) {
+            val flat = checkNotNull(HowlEngine.graphicEqResponse(EqState(), rate, frequencies))
+            check(flat.contentEquals(FloatArray(frequencies.size)))
+            val response = checkNotNull(HowlEngine.graphicEqResponse(preset, rate, frequencies))
+            check(kotlin.math.abs(response[1] - 9f) < 0.01f) { response.contentToString() }
+            check(response[0] in -3f..-2.9f && response[2] in -3f..-2.9f)
+        }
+        check(HowlEngine.graphicEqResponse(preset, 32_000, floatArrayOf(20_000f)) == null)
+    }
+
     private fun verifyMedia3(source: File) {
         val fixture = File.createTempFile("howl-media3-", ".wav", targetContext.cacheDir)
         val wav = source.readBytes()
