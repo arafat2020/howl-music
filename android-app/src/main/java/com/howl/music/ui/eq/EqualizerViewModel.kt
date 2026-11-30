@@ -19,12 +19,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+internal enum class ComparisonSlot { A, B }
+
+internal data class EqComparison(
+    val a: ListeningPreset,
+    val b: ListeningPreset = flatPreset,
+    val active: ComparisonSlot = ComparisonSlot.A,
+)
+
 internal data class EqualizerUiState(
     val settings: PlaybackEqualizer.Settings = PlaybackEqualizer.Settings(),
     val connected: Boolean = false,
     val applying: Boolean = false,
     val saving: Boolean = false,
     val error: String? = null,
+    val comparison: EqComparison? = null,
 )
 
 @UnstableApi
@@ -40,12 +49,23 @@ internal class EqualizerViewModel(application: Application) : AndroidViewModel(a
     private var generation = 0
     private var applied = PlaybackEqualizer.Settings()
     private var queued: PlaybackEqualizer.Settings? = null
+    private var comparisonOriginal: PlaybackEqualizer.Settings? = null
 
     fun connect(player: MediaController?) {
-        controller = player
+        val previous = controller
+        val original = comparisonOriginal
+        comparisonOriginal = null
         generation++
         queued = null
-        mutableState.update { it.copy(connected = false, applying = false, error = null) }
+        controller = player
+        if (original != null && previous?.isConnected == true &&
+            previous.isSessionCommandAvailable(PlaybackEqualizer.apply)
+        ) {
+            previous.sendCustomCommand(PlaybackEqualizer.apply, original.toBundle())
+        }
+        mutableState.update {
+            it.copy(connected = false, applying = false, error = null, comparison = null)
+        }
         if (player == null) return
         send(player, PlaybackEqualizer.read, Bundle.EMPTY) { settings ->
             if (settings == null) {
@@ -75,6 +95,46 @@ internal class EqualizerViewModel(application: Application) : AndroidViewModel(a
         val clamped = EqState(gains.preampDb.coerceIn(-24f, 12f),
             gains.bandsDb.map { it.coerceIn(-12f, 12f) }.toFloatArray())
         submit(state.value.settings.copy(gains = clamped))
+    }
+
+    fun startComparison() {
+        val snapshot = state.value
+        if (!snapshot.connected || snapshot.applying || snapshot.comparison != null) return
+        if (snapshot.settings.enabled) {
+            comparisonOriginal = snapshot.settings
+            mutableState.update {
+                it.copy(comparison = EqComparison(
+                    a = ListeningPreset("Current settings", snapshot.settings.gains),
+                ))
+            }
+        } else {
+            mutableState.update { it.copy(error = "Enable EQ to compare presets.") }
+        }
+    }
+
+    fun compare(slot: ComparisonSlot) {
+        val comparison = state.value.comparison ?: return
+        if (comparison.active == slot) return
+        mutableState.update { it.copy(comparison = comparison.copy(active = slot)) }
+        applyPreset(if (slot == ComparisonSlot.A) comparison.a.gains else comparison.b.gains)
+    }
+
+    fun assignComparisonPreset(preset: ListeningPreset) {
+        val comparison = state.value.comparison ?: return
+        val updated = if (comparison.active == ComparisonSlot.A) {
+            comparison.copy(a = preset)
+        } else {
+            comparison.copy(b = preset)
+        }
+        mutableState.update { it.copy(comparison = updated) }
+        applyPreset(preset.gains)
+    }
+
+    fun endComparison() {
+        if (state.value.comparison == null) return
+        val original = comparisonOriginal ?: return
+        mutableState.update { it.copy(comparison = null) }
+        submit(original)
     }
 
     fun savePreset(name: String, onSaved: () -> Unit) {
@@ -109,7 +169,12 @@ internal class EqualizerViewModel(application: Application) : AndroidViewModel(a
 
     private fun apply(player: MediaController, settings: PlaybackEqualizer.Settings) {
         send(player, PlaybackEqualizer.apply, settings.toBundle()) { result ->
-            if (result != null) applied = result
+            if (result != null) {
+                applied = result
+                if (settings === comparisonOriginal && state.value.comparison == null) {
+                    comparisonOriginal = null
+                }
+            }
             val next = queued
             queued = null
             if (next != null) {

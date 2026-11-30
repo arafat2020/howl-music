@@ -13,11 +13,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -39,7 +41,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.util.UnstableApi
-import com.howl.music.bridge.EqState
 import com.howl.music.bridge.HowlEngine
 import com.howl.music.media.PlaybackEqualizer
 import com.howl.music.media.PlaybackOutputDiagnostics
@@ -63,6 +64,10 @@ internal fun EqualizerScreen(
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     val settings = state.settings
+    val comparison = state.comparison
+    DisposableEffect(model) {
+        onDispose { model.endComparison() }
+    }
     val gains = settings.gains
     val bands = remember(gains) { gains.bandsDb }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -128,6 +133,10 @@ internal fun EqualizerScreen(
             }
         }
         item {
+            HowlButton("Compare A/B", model::startComparison, Modifier.fillMaxWidth(),
+                enabled = state.connected && !state.applying, primary = false)
+        }
+        item {
             GainSlider("Preamp", gains.preampDb, -24f..12f, state.connected) { model.setGain(null, it) }
         }
         items(frequencyLabels.size, key = { frequencyLabels[it] }) { index ->
@@ -136,28 +145,53 @@ internal fun EqualizerScreen(
             }
         }
     }
-    if (showPresets) {
-        val presets by model.presets.collectAsStateWithLifecycle(initialValue = emptyList())
+    if (showPresets || comparison != null) {
+        val saved by model.presets.collectAsStateWithLifecycle(initialValue = emptyList())
+        val choices = listeningPresets + saved.map { ListeningPreset(it.name, it.state) }
+        val close: () -> Unit = {
+            if (comparison != null) model.endComparison() else showPresets = false
+        }
         AlertDialog(
-            onDismissRequest = { showPresets = false },
-            title = { Text("Presets") },
+            onDismissRequest = close,
+            title = { Text(if (comparison == null) "Presets" else "Compare A/B") },
             text = {
-                LazyColumn(Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
-                    item {
-                        HowlButton("Flat", {
-                            model.applyPreset(EqState())
-                            showPresets = false
-                        }, Modifier.fillMaxWidth(), enabled = state.connected, primary = false)
+                Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
+                    if (comparison != null) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
+                            for (slot in ComparisonSlot.entries) {
+                                val preset = if (slot == ComparisonSlot.A) comparison.a else comparison.b
+                                FilterChip(
+                                    selected = comparison.active == slot,
+                                    onClick = { model.compare(slot) },
+                                    label = { Text("${slot.name} · ${preset.name}", maxLines = 2) },
+                                    modifier = Modifier.weight(1f),
+                                    enabled = state.connected,
+                                )
+                            }
+                        }
+                        Text("Choose a preset for slot ${comparison.active.name}.")
+                        Text("Loudness matching unavailable.", style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant)
+                        state.error?.let { Text(it, color = colors.error) }
                     }
-                    items(presets, key = { it.id }) { preset ->
-                        HowlButton(preset.name, {
-                            model.applyPreset(preset.state)
-                            showPresets = false
-                        }, Modifier.fillMaxWidth(), enabled = state.connected, primary = false)
+                    LazyColumn(Modifier.heightIn(max = 270.dp),
+                        verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
+                        items(choices) { preset ->
+                            HowlButton(preset.name, {
+                                if (comparison != null) {
+                                    model.assignComparisonPreset(preset)
+                                } else {
+                                    model.applyPreset(preset.gains)
+                                    showPresets = false
+                                }
+                            }, Modifier.fillMaxWidth(), enabled = state.connected, primary = false)
+                        }
                     }
                 }
             },
-            confirmButton = { HowlButton("Close", { showPresets = false }, primary = false) },
+            confirmButton = {
+                HowlButton(if (comparison == null) "Close" else "End comparison", close, primary = false)
+            },
         )
     }
     if (showSave) {

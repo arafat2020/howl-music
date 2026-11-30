@@ -30,6 +30,7 @@ import androidx.media3.session.SessionResult
 import androidx.media3.session.SessionToken
 import com.howl.music.bridge.AnalysisSnapshot
 import com.howl.music.bridge.EqState
+import com.howl.music.ui.eq.listeningPresets
 import com.howl.music.bridge.HowlEngine
 import com.howl.music.bridge.TransportSnapshot
 import com.howl.music.data.db.verifyRoomSchema
@@ -251,6 +252,27 @@ class EngineApiInstrumentation : Instrumentation() {
             check(response[0] in -3f..-2.9f && response[2] in -3f..-2.9f)
         }
         check(HowlEngine.graphicEqResponse(preset, 32_000, floatArrayOf(20_000f)) == null)
+
+        val intentFrequencies = floatArrayOf(62.5f, 125f, 500f, 2000f, 8000f)
+        val sweep = FloatArray(241) {
+            (20 * Math.pow(1000.0, it / 240.0)).toFloat()
+        }
+        for (rate in listOf(44_100, 48_000)) {
+            val presets = listeningPresets.associateBy { it.name }
+            for (listeningPreset in presets.values) {
+                val response = checkNotNull(HowlEngine.graphicEqResponse(listeningPreset.gains, rate, sweep))
+                check(response.all { it.isFinite() && it <= 0f }) { listeningPreset.name }
+            }
+            fun atPoints(name: String) = checkNotNull(
+                HowlEngine.graphicEqResponse(presets.getValue(name).gains, rate, intentFrequencies),
+            )
+            val warmth = atPoints("Warmth")
+            val vocals = atPoints("Vocal presence")
+            val bass = atPoints("Bass definition")
+            check(warmth[1] - warmth[4] > 3f)
+            check(vocals[3] - vocals[0] > 3f)
+            check(bass[0] - bass[2] > 3f)
+        }
     }
 
     private fun verifyMedia3(source: File) {
