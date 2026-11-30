@@ -101,11 +101,12 @@ internal fun MiniPlayer(
                         horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Medium),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AlbumArt(playback.artworkTrackUri, 40.dp)
+                        AlbumArt(playback.artworkTrackUri, 40.dp,
+                            Modifier.clip(MaterialTheme.shapes.small))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 playback.title ?: "Nothing playing",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleMedium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -157,7 +158,8 @@ private fun MiniProgress(playback: PlaybackUiState, readPositionMs: () -> Long) 
         }
     }
     val duration = playback.durationMs
-    val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    if (duration <= 0) return
+    val fraction = (position.toFloat() / duration).coerceIn(0f, 1f)
     val colors = MaterialTheme.colorScheme
     Box(
         Modifier.fillMaxWidth().height(3.dp).clip(MaterialTheme.shapes.extraSmall)

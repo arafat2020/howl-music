@@ -1,9 +1,11 @@
 package com.howl.music.ui.player
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,9 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -29,8 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -70,11 +73,26 @@ internal fun NowPlayingScreen(
 ) {
     val colors = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val artworkLimit = (maxHeight * 0.38f).coerceIn(128.dp, 360.dp)
+    val trackUri = playback.artworkTrackUri
+    var artworkColor by remember(trackUri) { mutableStateOf<Color?>(null) }
+    val fullMotion = LocalMotionMode.current == MotionMode.Full
+    val ambient by animateColorAsState(
+        targetValue = artworkColor ?: colors.secondary,
+        animationSpec = if (fullMotion) HowlMotion.fade() else snap(),
+        label = "Artwork atmosphere",
+    )
+    BoxWithConstraints(Modifier.fillMaxSize().drawWithCache {
+        val glow = Brush.radialGradient(
+            colors = listOf(ambient.copy(alpha = 0.26f), ambient.copy(alpha = 0f)),
+            center = Offset(size.width * 0.5f, size.height * 0.24f),
+            radius = minOf(size.width * 0.86f, size.height * 0.47f),
+        )
+        onDrawBehind { drawRect(glow) }
+    }) {
+        val artworkLimit = (maxHeight * 0.32f).coerceIn(112.dp, 360.dp)
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HowlSpacing.Screen),
-            verticalArrangement = Arrangement.spacedBy(HowlSpacing.Large),
+            verticalArrangement = Arrangement.spacedBy(HowlSpacing.Medium),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -93,7 +111,7 @@ internal fun NowPlayingScreen(
                     onClick = onQueue,
                 ) { QueueGlyph() }
             }
-            NowPlayingArtwork(playback.artworkTrackUri, artworkLimit)
+            NowPlayingArtwork(trackUri, artworkLimit) { artworkColor = it }
             Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.ExtraSmall)) {
                 Text(
                     playback.title ?: "Nothing playing",
@@ -110,16 +128,22 @@ internal fun NowPlayingScreen(
                     Text(playback.status, color = colors.onSurfaceVariant, style = typography.bodySmall)
                 }
             }
-            PlaybackProgress(playback, readPositionMs, onSeek)
-            TransportRow(
-                playback = playback,
-                onToggle = onToggle,
-                onSkipBack = onSkipBack,
-                onSkipForward = onSkipForward,
-                onCycleRepeat = onCycleRepeat,
-                onToggleShuffle = onToggleShuffle,
-                onVisualizer = onVisualizer,
-            )
+            Column(
+                Modifier.fillMaxWidth().background(colors.surfaceContainerLow, MaterialTheme.shapes.large)
+                    .padding(HowlSpacing.Small),
+                verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
+            ) {
+                PlaybackProgress(playback, readPositionMs, onSeek)
+                TransportRow(
+                    playback = playback,
+                    onToggle = onToggle,
+                    onSkipBack = onSkipBack,
+                    onSkipForward = onSkipForward,
+                    onCycleRepeat = onCycleRepeat,
+                    onToggleShuffle = onToggleShuffle,
+                    onVisualizer = onVisualizer,
+                )
+            }
         }
     }
 }
@@ -202,53 +226,42 @@ private fun TransportRow(
 }
 
 @Composable
-private fun NowPlayingArtwork(uri: String?, sizeLimit: Dp) {
+private fun NowPlayingArtwork(uri: String?, sizeLimit: Dp, onArtworkColor: (Color?) -> Unit) {
     val reduceMotion = LocalMotionMode.current != MotionMode.Full
+    val shape = MaterialTheme.shapes.large
+    val outline = MaterialTheme.colorScheme.outlineVariant
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val artworkSize = maxWidth.coerceAtMost(sizeLimit)
-        var drag by remember(uri, reduceMotion) { mutableFloatStateOf(0f) }
-        var dragging by remember(uri, reduceMotion) { mutableStateOf(false) }
-        val motionOffset = remember(uri, reduceMotion) { Animatable(0f) }
-        LaunchedEffect(dragging, motionOffset) {
-            if (!dragging) {
-                motionOffset.snapTo(drag)
-                motionOffset.animateTo(0f, HowlMotion.settle())
-                drag = 0f
+        Box(Modifier.size(artworkSize).clip(shape).border(1.dp, outline, shape).clearAndSetSemantics {}) {
+            val cover: @Composable (String?) -> Unit = { trackUri ->
+                AlbumArt(
+                    trackUri,
+                    artworkSize,
+                    onArtworkColor = onArtworkColor.takeIf { trackUri == uri },
+                    placeholder = { RecordPlaceholder() },
+                )
             }
+            if (reduceMotion) cover(uri)
+            else Crossfade(uri, animationSpec = HowlMotion.fade(), label = "Artwork", content = cover)
         }
-        val motion = if (reduceMotion || uri == null) Modifier else Modifier
-            .pointerInput(uri) {
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        drag = motionOffset.value
-                        dragging = true
-                    },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false },
-                ) { change, delta ->
-                    if (dragging) {
-                        change.consume()
-                        drag = (drag + delta / size.width.coerceAtLeast(1)).coerceIn(-0.12f, 0.12f)
-                    }
-                }
-            }
-            .graphicsLayer {
-                val offset = if (dragging) drag else motionOffset.value
-                translationX = offset * size.width * 0.24f
-                rotationY = offset * 48f
-                cameraDistance = 16 * density
-            }
-        Box(motion.border(
-            1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large,
-        ).clearAndSetSemantics {}) {
-            if (reduceMotion) {
-                AlbumArt(uri, artworkSize, Modifier.clip(MaterialTheme.shapes.large))
-            } else {
-                Crossfade(uri, animationSpec = HowlMotion.fade(), label = "Artwork") { trackUri ->
-                    AlbumArt(trackUri, artworkSize, Modifier.clip(MaterialTheme.shapes.large))
-                }
-            }
+    }
+}
+
+@Composable
+private fun RecordPlaceholder() {
+    val colors = MaterialTheme.colorScheme
+    Canvas(Modifier.fillMaxSize()) {
+        val radius = size.minDimension * 0.34f
+        drawCircle(colors.surfaceContainerLowest, radius)
+        for (groove in 0..4) {
+            drawCircle(
+                colors.secondary.copy(alpha = 0.22f - groove * 0.023f),
+                radius * (0.46f + groove * 0.12f),
+                style = Stroke(1.dp.toPx()),
+            )
         }
+        drawCircle(colors.secondaryContainer, radius * 0.29f)
+        drawCircle(colors.secondary, radius * 0.065f)
     }
 }
 
