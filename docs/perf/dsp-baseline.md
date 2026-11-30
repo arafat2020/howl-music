@@ -39,6 +39,7 @@ From the repository root, build and run the host probe. The output includes a CS
 clang++ -O2 -std=c++20 -DHOWL_WITH_JUCE=0 -Inative/audio-juce/include \
   scripts/dsp-baseline.cpp native/audio-juce/src/process_graph.cpp \
   native/audio-juce/src/gain_node.cpp native/audio-juce/src/graphic_eq.cpp \
+  native/audio-juce/src/parametric_filter.cpp \
   -o /tmp/howl-dsp-baseline
 /tmp/howl-dsp-baseline
 ```

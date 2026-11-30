@@ -14,6 +14,8 @@ public:
         31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
     };
 
+    static BiquadCoefficients responseCoefficients(double sampleRate, std::size_t band, float gainDb) noexcept;
+
     /** Called by the graph with validated targets at a block boundary. */
     void setBandGainsDb(const std::array<float, kEqBandCount>& gainsDb) noexcept;
     void prepare(double sampleRate, int32_t channelCount);

@@ -39,10 +39,14 @@ public:
 
     /** Validate and publish all targets together. Invalid states leave all targets intact. */
     bool applyEqState(const EqState& state) noexcept;
+    bool applyDspSettings(const DspSettings& settings) noexcept;
     void resetEqToFlat() noexcept;
 
     void setBypassed(bool bypassed);
     bool isBypassed() const;
+
+    /** Attenuation requested by the last settings snapshot consumed by the graph. */
+    float headroomAttenuationDb() const noexcept;
 
     bool isPrepared() const;
 

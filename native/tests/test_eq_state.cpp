@@ -180,3 +180,86 @@ TEST(EqState, CApiValidatesCountAndResets) {
     EXPECT_EQ(howl_engine_reset_eq_to_flat(nullptr), null);
     howl_engine_destroy(handle);
 }
+
+TEST(EqState, ParametricResponseMatchesRenderedTonesAndRejectsInvalidUpdates) {
+    for (int rate : {44100, 48000}) {
+        for (auto type : {howl::ParametricFilterType::Peak,
+                          howl::ParametricFilterType::LowShelf,
+                          howl::ParametricFilterType::HighShelf}) {
+            howl::ProcessGraph graph;
+            graph.prepare(rate, kFrames, 2);
+            howl::DspSettings settings{};
+            settings.mode = howl::EqMode::Parametric;
+            settings.bandsDb.fill(12);  // This preset belongs to the inactive Graphic mode.
+            settings.parametricBandCount = 2;
+            settings.parametricBands[0] = {type, 800, 10, 0.8};
+            settings.parametricBands[1] = {howl::ParametricFilterType::Peak, 1200, -6, 1.2};
+            ASSERT_TRUE(graph.applyDspSettings(settings));
+            auto invalid = settings;
+            invalid.parametricBands[0].q = 0;
+            EXPECT_FALSE(graph.applyDspSettings(invalid));
+
+            double rendered = 0;
+            double input = 0;
+            for (int block = 0; block < 150; ++block) {
+                Block samples;
+                for (int i = 0; i < kFrames; ++i) {
+                    const float source = 0.02f * std::sin(2.0 * std::numbers::pi *
+                        (block * kFrames + i) * 1000.0 / rate);
+                    samples[i * 2] = samples[i * 2 + 1] = source;
+                    if (block >= 50) input += source * source;
+                }
+                graph.process(samples.data(), kFrames);
+                if (block >= 50) {
+                    for (int i = 0; i < kFrames; ++i) rendered += samples[i * 2] * samples[i * 2];
+                }
+            }
+            const double expected = howl::makeParametricFilter(rate, settings.parametricBands[0]).magnitude(rate, 1000)
+                * howl::makeParametricFilter(rate, settings.parametricBands[1]).magnitude(rate, 1000);
+            EXPECT_NEAR(10 * std::log10(rendered / input), 20 * std::log10(expected), 0.01);
+            graph.setBypassed(true);
+            auto block = tone(0);
+            graph.process(block.data(), kFrames);
+            EXPECT_EQ(block, tone(0));
+        }
+    }
+    const howl::ParametricBand aboveNyquist{howl::ParametricFilterType::Peak, 22000, 12, 10};
+    EXPECT_EQ(howl::makeParametricFilter(44000, aboveNyquist), howl::BiquadCoefficients{});
+}
+
+TEST(EqState, AutomaticHeadroomAccountsForCombinedBoostAndPreamp) {
+    for (auto mode : {howl::EqMode::Graphic, howl::EqMode::Parametric}) {
+        howl::ProcessGraph graph;
+        for (int rate : {44100, 48000}) {
+            graph.prepare(rate, kFrames, 2);
+            howl::DspSettings settings{};
+            settings.mode = mode;
+            settings.autoHeadroom = true;
+            settings.preampDb = 12;
+            settings.bandsDb.fill(12);
+            settings.parametricBandCount = 2;
+            settings.parametricBands[0] = {howl::ParametricFilterType::Peak, 500, 12, 2};
+            settings.parametricBands[1] = {howl::ParametricFilterType::Peak, 500, 12, 3};
+            ASSERT_TRUE(graph.applyDspSettings(settings));
+            for (int block = 0; block < 120; ++block) {
+                Block samples;
+                for (int i = 0; i < kFrames; ++i) {
+                    const float source = std::sin(2.0 * std::numbers::pi *
+                        (block * kFrames + i) * 500.0 / rate);
+                    samples[i * 2] = samples[i * 2 + 1] = source;
+                }
+                std::size_t allocations = 0;
+                {
+                    AllocationTracker tracker(allocations);
+                    graph.process(samples.data(), kFrames);
+                }
+                EXPECT_EQ(allocations, 0u);
+                if (block >= 50) {
+                    EXPECT_TRUE(std::all_of(samples.begin(), samples.end(),
+                                           [](float value) { return std::abs(value) <= 1.0f; }));
+                }
+            }
+            EXPECT_GT(graph.headroomAttenuationDb(), 30);
+        }
+    }
+}

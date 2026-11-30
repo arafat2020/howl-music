@@ -37,6 +37,14 @@ GraphicEq::Coefficients GraphicEq::makePeak(
     return {(c[0] - c[3]) / c[3], c[4] / c[3], c[5] / c[3]};
 }
 
+BiquadCoefficients GraphicEq::responseCoefficients(double sampleRate, std::size_t band, float gainDb) noexcept {
+    if (band >= kBandCentersHz.size() || kBandCentersHz[band] >= sampleRate * 0.5 || gainDb == 0.0f) {
+        return {};
+    }
+    const auto [mix, a1, a2] = makePeak(sampleRate, kBandCentersHz[band], gainDb);
+    return {1.0 + mix, a1, a2 - mix, a1, a2};
+}
+
 void GraphicEq::setBandGainsDb(const std::array<float, kEqBandCount>& gainsDb) noexcept {
     for (std::size_t i = 0; i < bands_.size(); ++i) {
         bands_[i].targetDb = gainsDb[i];
