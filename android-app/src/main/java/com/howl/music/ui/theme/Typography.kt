@@ -15,23 +15,33 @@ private val Barlow = FontFamily(
     Font(R.font.barlow_bold, FontWeight.Bold),
 )
 
-private fun barlow(size: Int, line: Int, weight: FontWeight = FontWeight.Normal) =
-    TextStyle(fontFamily = Barlow, fontWeight = weight, fontSize = size.sp, lineHeight = line.sp)
+private fun barlow(
+    size: Int,
+    line: Int,
+    weight: FontWeight = FontWeight.Normal,
+    tracking: Float = 0.15f,
+) = TextStyle(
+    fontFamily = Barlow,
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = line.sp,
+    letterSpacing = tracking.sp,
+)
 
 internal val HowlTypography = Typography(
-    displayLarge = barlow(56, 60, FontWeight.Bold),
-    displayMedium = barlow(44, 48, FontWeight.Bold),
-    displaySmall = barlow(36, 40, FontWeight.Bold),
-    headlineLarge = barlow(32, 36, FontWeight.Bold),
-    headlineMedium = barlow(28, 32, FontWeight.SemiBold),
-    headlineSmall = barlow(24, 28, FontWeight.SemiBold),
-    titleLarge = barlow(22, 26, FontWeight.SemiBold),
-    titleMedium = barlow(18, 23, FontWeight.SemiBold),
-    titleSmall = barlow(16, 20, FontWeight.SemiBold),
-    bodyLarge = barlow(17, 24),
-    bodyMedium = barlow(15, 21),
-    bodySmall = barlow(13, 18),
-    labelLarge = barlow(15, 20, FontWeight.SemiBold),
-    labelMedium = barlow(13, 17, FontWeight.Medium),
-    labelSmall = barlow(12, 15, FontWeight.Medium),
+    displayLarge = barlow(52, 56, FontWeight.SemiBold, -0.8f),
+    displayMedium = barlow(39, 44, FontWeight.SemiBold, -0.55f),
+    displaySmall = barlow(34, 39, FontWeight.SemiBold, -0.4f),
+    headlineLarge = barlow(31, 36, FontWeight.SemiBold, -0.35f),
+    headlineMedium = barlow(27, 33, FontWeight.SemiBold, -0.25f),
+    headlineSmall = barlow(23, 29, FontWeight.SemiBold, -0.15f),
+    titleLarge = barlow(22, 27, FontWeight.SemiBold, 0f),
+    titleMedium = barlow(17, 23, FontWeight.SemiBold, 0f),
+    titleSmall = barlow(15, 20, FontWeight.SemiBold, 0.1f),
+    bodyLarge = barlow(17, 25),
+    bodyMedium = barlow(15, 22),
+    bodySmall = barlow(13, 19),
+    labelLarge = barlow(14, 19, FontWeight.SemiBold, 0.2f),
+    labelMedium = barlow(13, 17, FontWeight.Medium, 0.22f),
+    labelSmall = barlow(12, 16, FontWeight.Medium, 0.22f),
 )
