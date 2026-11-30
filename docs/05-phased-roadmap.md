@@ -116,6 +116,20 @@ The PDF’s eight delivery phases are preserved as **milestones**. Each mileston
 
 ---
 
+## Milestone 9 — Musical DSP and equalizer
+
+Give listeners more control over warmth, clarity and bass while keeping Howl’s existing color theme. The [Poweramp static DSP study](decisions/poweramp-dsp-reference.md) informs mode changes, preset recall and headroom. The direct Ghidra trace also supports using one Howl coefficient model for the audio filters and response display. Benchmark first, then build a tested DSP path, an interactive response editor and level-matched listening workflows. This milestone can progress separately from the physical-device and signing checks for the first public release.
+
+| Phase | Name | Depends on |
+|-------|------|------------|
+| [9.1](phases/phase-09.1-dsp-reference-baseline.md) | Reference research and audio baseline | 8.4 |
+| [9.2](phases/phase-09.2-musical-eq-headroom.md) | Musical EQ and headroom | 9.1 |
+| [9.3](phases/phase-09.3-equalizer-ui.md) | Interactive EQ in the Howl theme | 9.2 |
+| [9.4](phases/phase-09.4-listening-presets.md) | Listening presets and A/B comparison | 9.2, 9.3 |
+| [9.5](phases/phase-09.5-dsp-validation.md) | DSP and UI validation | 9.1–9.4 |
+
+---
+
 ## Suggested first-release critical path
 
 ```text

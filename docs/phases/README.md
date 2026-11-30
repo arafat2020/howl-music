@@ -62,3 +62,11 @@ Master index with dependencies: [../05-phased-roadmap.md](../05-phased-roadmap.m
 - [8.2 Output diagnostics](phase-08.2-output-diagnostics.md)
 - [8.3 USB DAC](phase-08.3-usb-dac.md)
 - [8.4 Release checklist](phase-08.4-release-checklist.md)
+
+### 9 — Musical DSP and equalizer
+
+- [9.1 Reference research and audio baseline](phase-09.1-dsp-reference-baseline.md)
+- [9.2 Musical EQ and headroom](phase-09.2-musical-eq-headroom.md)
+- [9.3 Interactive EQ in the Howl theme](phase-09.3-equalizer-ui.md)
+- [9.4 Listening presets and A/B comparison](phase-09.4-listening-presets.md)
+- [9.5 DSP and UI validation](phase-09.5-dsp-validation.md)
