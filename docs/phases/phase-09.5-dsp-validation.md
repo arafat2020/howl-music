@@ -2,9 +2,11 @@
 
 **Milestone:** 9 — Musical DSP and equalizer  
 **Depends on:** 9.1–9.4  
-**Status:** Planned
+**Status:** In progress. Host and emulator evidence recorded. Physical device testing and Android Parametric integration are pending.
 
 Validate the DSP milestone on physical devices before folding it into a release candidate. Use the existing release checklist and device matrix for evidence.
+
+The [DSP validation report](../perf/dsp-validation.md) records matched Graphic measurements, a mixed-signal overload case with fixed and rapidly changing EQ, and remaining release checks. The current decision is to keep the milestone in internal validation.
 
 **Work**
 
