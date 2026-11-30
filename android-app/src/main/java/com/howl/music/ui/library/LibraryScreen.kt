@@ -126,7 +126,14 @@ internal fun LibraryScreen(
             }
             is LibraryResults.Loaded -> {
                 if (data.rows.isEmpty()) {
-                    Text(if (query.isBlank()) "No ${if (showsTracks) "tracks" else section.label.lowercase()} found." else "No results for “$query”.")
+                    Text(
+                        when {
+                            query.isNotBlank() -> "No results for “$query”."
+                            showsTracks -> "No WAV or FLAC tracks yet. Scan music to index playable files."
+                            else -> "No ${section.label.lowercase()} found."
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 } else {
                     key(section, group, query, descending) {
                         LazyColumn(

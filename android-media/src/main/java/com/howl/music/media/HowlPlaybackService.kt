@@ -5,6 +5,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -227,18 +228,23 @@ class HowlPlaybackService : MediaSessionService() {
         val result = SettableFuture.create<SessionResult>()
         val mainExecutor = ContextCompat.getMainExecutor(this)
         sourceExecutor.execute {
-            if (!result.isCancelled) {
-                val media = stageTrack(entry, uri)
-                mainExecutor.execute {
-                    val localUri = media.localConfiguration?.uri
-                    if (localUri?.scheme == "file" && !destroying && !result.isCancelled && session?.player === player) {
-                        val accepted = player.editQueue(action, media = media)
-                        if (!accepted) discardSource(localUri)
-                        result.set(queueResult(accepted))
-                    } else {
-                        if (localUri?.scheme == "file" && !destroying) discardSource(localUri)
-                        result.set(SessionResult(SessionResult.RESULT_ERROR_IO))
-                    }
+            if (result.isCancelled) return@execute
+            val media = try {
+                stageTrack(entry, uri)
+            } catch (failure: Exception) {
+                Log.w(TAG, "Queue staging failed", failure)
+                result.set(SessionResult(SessionResult.RESULT_ERROR_IO))
+                return@execute
+            }
+            mainExecutor.execute {
+                val localUri = media.localConfiguration?.uri
+                if (localUri?.scheme == "file" && !destroying && !result.isCancelled && session?.player === player) {
+                    val accepted = player.editQueue(action, media = media)
+                    if (!accepted) discardSource(localUri)
+                    result.set(queueResult(accepted))
+                } else {
+                    if (localUri?.scheme == "file" && !destroying) discardSource(localUri)
+                    result.set(SessionResult(SessionResult.RESULT_ERROR_IO))
                 }
             }
         }
@@ -261,11 +267,15 @@ class HowlPlaybackService : MediaSessionService() {
     private fun stageTrack(item: MediaItem, uri: Uri): MediaItem {
         // Native decoders reopen a seekable filesystem path. MediaStore descriptors may
         // be readable only through the provider and cannot always be reopened via procfs.
+        val (mime, displayName) = trackMeta(uri)
+        Log.i(TAG, "Staging track mime=$mime name=$displayName uri=$uri")
         var file: File? = null
         try {
             stagedSources.mkdirs()
             file = File.createTempFile("track-", ".audio", stagedSources)
-            checkNotNull(contentResolver.openInputStream(uri)).use { input ->
+            checkNotNull(contentResolver.openInputStream(uri)) {
+                "Couldn’t open MediaStore stream"
+            }.use { input ->
                 file.outputStream().use { output ->
                     val buffer = ByteArray(64 * 1024)
                     while (!destroying && !Thread.currentThread().isInterrupted) {
@@ -279,10 +289,25 @@ class HowlPlaybackService : MediaSessionService() {
             return item.buildUpon().setUri(Uri.fromFile(file)).build()
         } catch (failure: Exception) {
             file?.delete()
-            Log.w(TAG, "Could not stage the selected track", failure)
-            // Leave the local URI unresolved so prepare reports a playback error.
-            return item.buildUpon().setUri(uri).build()
+            Log.w(TAG, "Could not stage the selected track mime=$mime name=$displayName", failure)
+            // Fail closed: never hand content:// to the path-based engine load.
+            throw IllegalStateException(STAGING_FAILED_MESSAGE, failure)
         }
+    }
+
+    private fun trackMeta(uri: Uri): Pair<String?, String?> {
+        return runCatching {
+            contentResolver.query(
+                uri,
+                arrayOf(MediaStore.Audio.Media.MIME_TYPE, MediaStore.Audio.Media.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use null to null
+                cursor.getString(0) to cursor.getString(1)
+            }
+        }.getOrNull() ?: (null to null)
     }
 
     private fun loadSample(): MediaItem {
@@ -299,6 +324,8 @@ class HowlPlaybackService : MediaSessionService() {
 
     companion object {
         const val SAMPLE_MEDIA_ID = "howl-sample"
+        const val STAGING_FAILED_MESSAGE =
+            "Couldn’t copy track for playback (permission or storage)."
         private const val TAG = "HowlPlaybackService"
     }
 }

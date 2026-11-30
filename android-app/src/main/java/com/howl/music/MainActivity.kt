@@ -220,7 +220,11 @@ class MainActivity : ComponentActivity() {
             if (player.value === controller) {
                 val result = runCatching { future.get() }.getOrNull()
                 if (result?.resultCode != SessionResult.RESULT_SUCCESS) {
-                    queueMessage.value = "Couldn’t update the queue."
+                    queueMessage.value = when (result?.resultCode) {
+                        SessionResult.RESULT_ERROR_IO ->
+                            "Couldn’t copy track for playback (permission or storage)."
+                        else -> "Couldn’t update the queue."
+                    }
                 }
             }
         }, ContextCompat.getMainExecutor(this))

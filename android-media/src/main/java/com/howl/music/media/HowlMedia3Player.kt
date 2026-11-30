@@ -17,7 +17,7 @@ import com.howl.music.bridge.HowlEngine
 import com.howl.music.bridge.TransportSnapshot
 
 /**
- * Playlist-backed Media3 player for local WAV and FLAC files. Owns one HowlEngine.
+ * Playlist-backed Media3 player for local stereo WAV and FLAC files. Owns one HowlEngine.
  * Create, command, and release it on [looper]. Commands run synchronously on that thread.
  */
 @UnstableApi
@@ -411,9 +411,9 @@ class HowlMedia3Player internal constructor(
     }
 
     private fun loadCurrentItem() {
-        val uri = checkNotNull(item?.localConfiguration?.uri) { "Media item has no local file" }
+        val uri = checkNotNull(item?.localConfiguration?.uri) { HowlPlaybackService.STAGING_FAILED_MESSAGE }
         val path = requireNotNull(uri.path?.takeIf { uri.scheme == "file" && it.startsWith("/") }) {
-            "Howl playback requires an absolute file URI"
+            HowlPlaybackService.STAGING_FAILED_MESSAGE
         }
         checkStatus(engine.setPlayMode(HowlEngine.PlayMode.File), "Select file mode")
         checkStatus(engine.load(path), "Load media")
@@ -540,7 +540,15 @@ class HowlMedia3Player internal constructor(
     }
 
     private fun checkStatus(status: Int, operation: String) {
-        check(status == 0) { "$operation failed (${engine.statusName(status)})" }
+        check(status == 0) { humanStatusMessage(operation, engine.statusName(status)) }
+    }
+
+    private fun humanStatusMessage(operation: String, statusName: String): String = when (statusName) {
+        "UnsupportedFormat" ->
+            "This format isn’t supported yet. Howl plays stereo WAV and FLAC."
+        "FileOpenFailed" ->
+            "Couldn’t open the audio file."
+        else -> "$operation failed ($statusName)"
     }
 
     private companion object {

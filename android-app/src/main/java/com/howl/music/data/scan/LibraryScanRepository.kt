@@ -21,6 +21,7 @@ internal class LibraryScanRepository(private val db: HowlDatabase) {
     fun scan(source: Flow<ScannedTrack>): Flow<ScanProgress> = flow {
         var processed = 0
         val batch = ArrayList<ScannedTrack>(BATCH_SIZE)
+        val seenUris = HashSet<String>()
 
         suspend fun flush() {
             if (batch.isEmpty()) return
@@ -32,12 +33,22 @@ internal class LibraryScanRepository(private val db: HowlDatabase) {
 
         emit(ScanProgress.Indexing(0))
         source.collect { track ->
+            seenUris += track.uri
             batch += track
             if (batch.size == BATCH_SIZE) flush()
         }
         flush()
+        // Drop rows the scanner no longer emits (e.g. prior MP3/AAC index after WAV/FLAC filter).
+        pruneMissing(seenUris)
         emit(ScanProgress.Complete(processed, dao.trackCount()))
     }.flowOn(Dispatchers.IO)
+
+    private suspend fun pruneMissing(seenUris: Set<String>) {
+        val stale = dao.allTrackUris().filterNot(seenUris::contains)
+        for (chunk in stale.chunked(URI_DELETE_CHUNK)) {
+            dao.deleteTracksByUris(chunk)
+        }
+    }
 
     private suspend fun saveBatch(rows: List<ScannedTrack>) = db.withTransaction {
         val unique = rows.associateBy(ScannedTrack::uri).values
@@ -72,5 +83,6 @@ internal class LibraryScanRepository(private val db: HowlDatabase) {
 
     private companion object {
         const val BATCH_SIZE = 128
+        const val URI_DELETE_CHUNK = 500
     }
 }

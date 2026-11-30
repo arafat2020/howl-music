@@ -96,6 +96,12 @@ interface LibraryDao {
     @Query("SELECT * FROM tracks WHERE uri = :uri")
     suspend fun trackByUri(uri: String): TrackEntity?
 
+    @Query("SELECT uri FROM tracks")
+    suspend fun allTrackUris(): List<String>
+
+    @Query("DELETE FROM tracks WHERE uri IN (:uris)")
+    suspend fun deleteTracksByUris(uris: List<String>): Int
+
     @Query("SELECT * FROM tracks WHERE albumId = :albumId ORDER BY discNumber, trackNumber, title, id")
     suspend fun tracksByAlbum(albumId: Long): List<TrackEntity>
 

@@ -53,7 +53,8 @@ internal fun verifyLibraryScan(context: Context) = runBlocking {
             artist = SourceCredit("primary:artist:1", "Edited artist"),
             album = SourceCredit("primary:album:1", "Edited album"),
         )
-        check(repo.scan(flow { emit(updated); emit(updated) }).last() == ScanProgress.Complete(2, count))
+        // Completed scans prune URIs the source did not emit (format filter / full reindex).
+        check(repo.scan(flow { emit(updated); emit(updated) }).last() == ScanProgress.Complete(2, 1))
         val same = checkNotNull(dao.trackByUri(updated.uri))
         check(same.id == first.id && same.title == updated.title)
         check(dao.artistBySourceKey("primary:artist:1")?.name == "Edited artist")

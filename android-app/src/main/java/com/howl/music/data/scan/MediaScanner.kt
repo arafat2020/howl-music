@@ -47,11 +47,13 @@ internal class MediaScanner(private val context: Context) {
                 }
                 for (volume in volumes) {
                     val collection = Media.getContentUri(volume)
+                    // Engine Tier A decodes WAV/FLAC only (decoder-strategy). Index those MIME types
+                    // so Library never offers MP3/AAC taps that fail at load.
                     val cursor = checkNotNull(context.contentResolver.query(
                         collection,
                         projection,
-                        "${Media.IS_MUSIC} != 0 AND ${Media.MIME_TYPE} LIKE ?",
-                        arrayOf("audio/%"),
+                        "${Media.IS_MUSIC} != 0 AND ${Media.MIME_TYPE} IN (${SUPPORTED_MIME_PLACEHOLDERS})",
+                        SUPPORTED_MIME_TYPES,
                         "${Media._ID} ASC",
                         signal,
                     )) { "MediaStore could not open $volume" }
@@ -91,6 +93,16 @@ internal class MediaScanner(private val context: Context) {
     }
 
     private companion object {
+        val SUPPORTED_MIME_TYPES = arrayOf(
+            "audio/flac",
+            "audio/x-flac",
+            "audio/wav",
+            "audio/x-wav",
+            "audio/wave",
+            "audio/vnd.wave",
+        )
+        val SUPPORTED_MIME_PLACEHOLDERS =
+            SUPPORTED_MIME_TYPES.joinToString(",") { "?" }
         val projection = arrayOf(
             Media._ID, Media.TITLE, Media.DISPLAY_NAME, Media.ARTIST_ID, Media.ARTIST,
             Media.ALBUM_ID, Media.ALBUM, Media.DURATION, Media.TRACK,
