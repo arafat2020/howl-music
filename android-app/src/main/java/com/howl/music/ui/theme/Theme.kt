@@ -10,6 +10,10 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.howl.music.data.prefs.observeSystemMotion
@@ -40,7 +44,15 @@ fun HowlTheme(
                 color = MaterialTheme.colorScheme.background,
                 contentColor = MaterialTheme.colorScheme.onBackground,
             ) {
-                Box(Modifier.safeDrawingPadding()) { content() }
+                val backdrop = if (dark) Modifier.drawWithCache {
+                    val wash = Brush.radialGradient(
+                        colors = listOf(Color(0xFF2D253C), Color(0x002D253C)),
+                        center = Offset(size.width * 0.24f, size.height * 0.10f),
+                        radius = maxOf(size.width, size.height * 0.62f),
+                    )
+                    onDrawBehind { drawRect(wash) }
+                } else Modifier
+                Box(Modifier.fillMaxSize().then(backdrop).safeDrawingPadding()) { content() }
             }
         }
     }
