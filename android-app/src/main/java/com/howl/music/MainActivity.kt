@@ -182,7 +182,9 @@ class MainActivity : ComponentActivity() {
         ) {
             controller.pause()
         } else if (controller.currentMediaItem == null) {
-            selectMedia(controller, MediaItem.Builder().setMediaId(HowlPlaybackService.SAMPLE_MEDIA_ID).build())
+            if (BuildConfig.DEBUG) {
+                selectMedia(controller, MediaItem.Builder().setMediaId(HowlPlaybackService.SAMPLE_MEDIA_ID).build())
+            }
         } else {
             startPlayback(controller)
         }
@@ -321,8 +323,11 @@ class MainActivity : ComponentActivity() {
             },
             playRequested = player.playWhenReady && player.playbackState != Player.STATE_IDLE &&
                 player.playbackState != Player.STATE_ENDED,
-            canToggle = readyForCommands && (item == null ||
-                player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)),
+            canToggle = readyForCommands && if (item == null) {
+                BuildConfig.DEBUG && player.isCommandAvailable(Player.COMMAND_SET_MEDIA_ITEM)
+            } else {
+                player.isCommandAvailable(Player.COMMAND_PLAY_PAUSE)
+            },
             canSeek = readyForCommands && player.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM),
             isPlaying = player.isPlaying,
             positionMs = player.currentPosition,
