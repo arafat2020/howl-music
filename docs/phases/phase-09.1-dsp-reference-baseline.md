@@ -2,11 +2,13 @@
 
 **Milestone:** 9 — Musical DSP and equalizer  
 **Depends on:** 8.4  
-**Status:** APK inspection and targeted Ghidra analysis recorded. Howl measurements and reference listening pending.
+**Status:** Static research and native-backend host and Android emulator baselines recorded. Callback timing and reference listening pending.
 
 Establish how Howl sounds and behaves before changing the signal path. Use the supplied Poweramp build as a reference for observable workflows and [REA’s documented evidence workflow](https://github.com/morluto/rea/blob/main/docs/getting-started/cli.md) for targeted, local inspection if a question requires it. Use independent filter designs and original Howl UI assets.
 
 The supplied APK was identified by Android SDK metadata as `com.maxmpz.audioplayer`, `build-1038-uni` (version code 1038009), for ARM64 and ARMv7. Its SHA-256 is `029bdaa9e90c3c83fd783850ffd8ee12356983257c8439e931e9cd8a8fea6040`. See [Poweramp static DSP evidence](../decisions/poweramp-dsp-reference.md) for the REA inventory and direct Ghidra trace. The trace found a coefficient helper shared by the single-band calculator and response evaluator. Reference playback order and limiter behavior still need evidence.
+
+The [DSP baseline](../perf/dsp-baseline.md) records the host and Android emulator measurements, proposed budgets, reproducible probe and remaining Android and reference checks.
 
 **Work**
 
