@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -46,6 +47,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.howl.music.bridge.AnalysisSnapshot
 import com.howl.music.ui.components.HowlButton
 import com.howl.music.ui.player.PlaybackUiState
+import com.howl.music.ui.theme.HowlGlass
 import com.howl.music.ui.theme.HowlSpacing
 import com.howl.music.ui.theme.LocalMotionMode
 import com.howl.music.ui.theme.MotionMode
@@ -106,7 +108,13 @@ internal fun VisualizerScreen(
                 Text("Visualizer", style = MaterialTheme.typography.headlineMedium,
                     modifier = Modifier.semantics { heading() })
             }
-            LevelCanvas(style, reducedMotion, { levels.value }, Modifier.fillMaxWidth().height(visualHeight))
+            HowlGlass(
+                modifier = Modifier.fillMaxWidth().height(visualHeight),
+                tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.35f),
+                elevation = 14.dp,
+            ) {
+                LevelCanvas(style, reducedMotion, { levels.value }, Modifier.fillMaxSize())
+            }
             Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.ExtraSmall)) {
                 Text(
                     playback.title ?: "Nothing playing",
@@ -119,8 +127,13 @@ internal fun VisualizerScreen(
                 }
                 if (reducedMotion) Text("Reduced motion", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            HowlGlass(
+                modifier = Modifier.fillMaxWidth(),
+                tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                frost = true,
+            ) {
             Row(
-                Modifier.fillMaxWidth().selectableGroup(),
+                Modifier.fillMaxWidth().selectableGroup().padding(HowlSpacing.Small),
                 horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -137,6 +150,7 @@ internal fun VisualizerScreen(
                     Modifier.weight(1f),
                     enabled = playback.canToggle,
                 )
+            }
             }
         }
     }

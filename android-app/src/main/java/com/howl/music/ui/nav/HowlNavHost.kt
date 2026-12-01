@@ -6,8 +6,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +29,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,6 +37,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -72,7 +72,14 @@ import com.howl.music.ui.theme.HowlMotion
 import com.howl.music.ui.theme.LocalMotionMode
 import com.howl.music.ui.theme.MotionMode
 import com.howl.music.ui.player.PlaybackUiState
+import com.howl.music.ui.theme.HowlGlass
 import com.howl.music.ui.theme.HowlSpacing
+import com.howl.music.ui.theme.HowlTheme
+import androidx.compose.ui.tooling.preview.Preview
+import com.howl.music.ui.library.LibraryContent
+import com.howl.music.ui.library.LibraryResults
+import com.howl.music.ui.library.LibrarySection
+import com.howl.music.ui.player.RepeatUiMode
 
 private enum class Tab(val route: String, val label: String) {
     Library("library", "Library"),
@@ -186,7 +193,13 @@ internal fun HowlNavHost(
                 }
             }
             page(Tab.Library.route) {
-                LibraryScreen(onPlay = onPlayTrack, onPlayNext = onPlayNext, onScan = onScan)
+                LibraryScreen(
+                    onPlay = onPlayTrack,
+                    onPlayNext = onPlayNext,
+                    onScan = onScan,
+                    nowPlayingUri = playback.artworkTrackUri,
+                    isPlaying = playback.isPlaying,
+                )
             }
             page(Tab.Equalizer.route) {
                 EqualizerScreen(equalizer, readOutputDiagnostics)
@@ -194,20 +207,35 @@ internal fun HowlNavHost(
             page(Tab.Settings.route) {
                 Destination("Settings") {
                     val reduceMotion = savedMotionPreference
-                    Row(
-                        modifier = Modifier.fillMaxWidth().heightIn(min = HowlSpacing.TouchTarget)
-                            .toggleable(reduceMotion, role = Role.Switch, onValueChange = onReduceMotionChange),
-                        horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Medium),
-                        verticalAlignment = Alignment.CenterVertically,
+                    HowlGlass(
+                        modifier = Modifier.fillMaxWidth(),
+                        tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
+                        frost = true,
                     ) {
-                        Text("Reduce motion", modifier = Modifier.weight(1f))
-                        Switch(checked = reduceMotion, onCheckedChange = null)
+                        Column(
+                            Modifier.fillMaxWidth().padding(HowlSpacing.Large),
+                            verticalArrangement = Arrangement.spacedBy(HowlSpacing.Medium),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().heightIn(min = HowlSpacing.TouchTarget)
+                                    .toggleable(reduceMotion, role = Role.Switch, onValueChange = onReduceMotionChange),
+                                horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Medium),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Reduce motion", modifier = Modifier.weight(1f))
+                                Switch(checked = reduceMotion, onCheckedChange = null)
+                            }
+                            if (LocalMotionMode.current == MotionMode.Off) {
+                                Text("Android animations are off", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            HowlButton(
+                                "Output diagnostics",
+                                { nav.navigate(DIAGNOSTICS) { launchSingleTop = true } },
+                                primary = false,
+                            )
+                            debugTools?.invoke(this)
+                        }
                     }
-                    if (LocalMotionMode.current == MotionMode.Off) {
-                        Text("Android animations are off", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    HowlButton("Output diagnostics", { nav.navigate(DIAGNOSTICS) { launchSingleTop = true } }, primary = false)
-                    debugTools?.invoke(this)
                 }
             }
             page(NOW_PLAYING) {
@@ -241,6 +269,112 @@ internal fun HowlNavHost(
     }
 }
 
+@Preview(name = "Home", widthDp = 393, heightDp = 852)
+@Composable
+internal fun HomePreview() {
+    HowlTheme {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f)) {
+                LibraryContent(
+                    query = "",
+                    section = LibrarySection.Tracks,
+                    descending = false,
+                    group = "",
+                    result = LibraryResults.Loaded(previewTracks, hasMore = false),
+                    onPlay = {},
+                    onPlayNext = {},
+                    onScan = {},
+                    onSearch = {},
+                    onSelect = {},
+                    onToggleSort = {},
+                    onBack = {},
+                    onRetry = {},
+                    onLoadMore = {},
+                    onOpenGroup = {},
+                    nowPlayingUri = previewPlayback.artworkTrackUri,
+                    isPlaying = previewPlayback.isPlaying,
+                )
+            }
+            MiniPlayer(
+                playback = previewPlayback,
+                readPositionMs = { 86_000 },
+                onToggle = {},
+                onSkipForward = {},
+                onExpand = {},
+                modifier = Modifier.padding(horizontal = HowlSpacing.Large, vertical = HowlSpacing.Small),
+            )
+            Tabs(Tab.Library.route) {}
+        }
+    }
+}
+
+@Preview(name = "Now playing", widthDp = 393, heightDp = 852)
+@Composable
+internal fun NowPlayingPreview() {
+    HowlTheme {
+        NowPlayingScreen(
+            playback = previewPlayback,
+            readPositionMs = { 86_000 },
+            onToggle = {},
+            onSeek = { _, _ -> },
+            onSkipBack = {},
+            onSkipForward = {},
+            onCycleRepeat = {},
+            onToggleShuffle = {},
+            onBack = {},
+            onQueue = {},
+            onVisualizer = {},
+        )
+    }
+}
+
+@Preview(name = "Mini player", widthDp = 393, heightDp = 220)
+@Composable
+internal fun MiniPlayerPreview() {
+    HowlTheme {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+            MiniPlayer(
+                playback = previewPlayback,
+                readPositionMs = { 86_000 },
+                onToggle = {},
+                onSkipForward = {},
+                onExpand = {},
+                modifier = Modifier.padding(HowlSpacing.Large),
+            )
+        }
+    }
+}
+
+private val previewTracks = listOf(
+    LibraryRow(1, "Midnight Circuit", "preview://midnight", "Nova Kite", "Glasshouse"),
+    LibraryRow(2, "Soft Static", null, "Nova Kite", "Glasshouse"),
+    LibraryRow(3, "Orange Hour", null, "Lumen Park", "Afterglow"),
+    LibraryRow(4, "Low Orbit", null, "Lumen Park", "Afterglow"),
+)
+
+private val previewPlayback = PlaybackUiState(
+    mediaId = "1",
+    artist = "Nova Kite",
+    durationMs = 214_000,
+    hasPreviousTrack = true,
+    hasNextTrack = true,
+    canSkipBack = true,
+    canSkipForward = true,
+    title = "Midnight Circuit",
+    artworkTrackUri = "preview://midnight",
+    status = "Playing",
+    playRequested = true,
+    canToggle = true,
+    canSeek = true,
+    isPlaying = true,
+    positionMs = 86_000,
+    repeatMode = RepeatUiMode.All,
+    shuffleEnabled = false,
+    canSetRepeat = true,
+    canSetShuffle = true,
+    upcomingCount = 3,
+)
+
 private fun isPlayerExpansion(from: String?, to: String?): Boolean =
     (from == NOW_PLAYING && Tab.entries.any { it.route == to }) ||
         (to == NOW_PLAYING && Tab.entries.any { it.route == from })
@@ -248,13 +382,13 @@ private fun isPlayerExpansion(from: String?, to: String?): Boolean =
 @Composable
 private fun Tabs(route: String, onSelect: (Tab) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(
+    HowlGlass(
         modifier = Modifier.fillMaxWidth().padding(
             start = HowlSpacing.Large, end = HowlSpacing.Large, bottom = HowlSpacing.Small,
         ),
-        color = colors.surfaceContainerLow,
-        shape = MaterialTheme.shapes.large,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f)),
+        tint = colors.surface.copy(alpha = 0.78f),
+        frost = true,
+        elevation = 12.dp,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().selectableGroup().padding(HowlSpacing.ExtraSmall),
@@ -262,21 +396,21 @@ private fun Tabs(route: String, onSelect: (Tab) -> Unit) {
         ) {
             for (tab in Tab.entries) {
                 val active = route == tab.route
-                Surface(
-                    modifier = Modifier.weight(1f),
-                    shape = MaterialTheme.shapes.medium,
-                    color = if (active) colors.primaryContainer else colors.surfaceContainerLow,
-                    contentColor = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                Column(
+                    modifier = Modifier.weight(1f)
+                        .heightIn(min = HowlSpacing.TouchTarget)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(if (active) colors.primaryContainer else Color.Transparent)
+                        .selectable(active, role = Role.Tab, onClick = { onSelect(tab) }),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
                 ) {
-                    Column(
-                        modifier = Modifier.heightIn(min = HowlSpacing.TouchTarget)
-                            .selectable(active, role = Role.Tab, onClick = { onSelect(tab) }),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
-                    ) {
-                        TabMark(tab)
-                        Text(tab.label, style = MaterialTheme.typography.labelMedium)
-                    }
+                    TabMark(tab)
+                    Text(
+                        tab.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    )
                 }
             }
         }

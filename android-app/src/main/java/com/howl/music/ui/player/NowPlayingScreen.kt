@@ -2,10 +2,13 @@ package com.howl.music.ui.player
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -50,10 +54,12 @@ import com.howl.music.ui.components.AlbumArt
 import com.howl.music.ui.components.HowlButton
 import com.howl.music.ui.components.HowlIconButton
 import com.howl.music.ui.components.HowlSlider
+import com.howl.music.ui.theme.HowlGlass
 import com.howl.music.ui.theme.HowlMotion
 import com.howl.music.ui.theme.HowlSpacing
 import com.howl.music.ui.theme.LocalMotionMode
 import com.howl.music.ui.theme.MotionMode
+import com.howl.music.ui.theme.drawGlassOrbit
 import kotlinx.coroutines.delay
 import kotlin.math.roundToLong
 
@@ -83,8 +89,8 @@ internal fun NowPlayingScreen(
     )
     BoxWithConstraints(Modifier.fillMaxSize().drawWithCache {
         val glow = Brush.radialGradient(
-            colors = listOf(ambient.copy(alpha = 0.26f), ambient.copy(alpha = 0f)),
-            center = Offset(size.width * 0.5f, size.height * 0.24f),
+            colors = listOf(ambient.copy(alpha = 0.30f), ambient.copy(alpha = 0f)),
+            center = Offset(size.width * 0.5f, size.height * 0.22f),
             radius = minOf(size.width * 0.86f, size.height * 0.47f),
         )
         onDrawBehind { drawRect(glow) }
@@ -111,8 +117,8 @@ internal fun NowPlayingScreen(
                     onClick = onQueue,
                 ) { QueueGlyph() }
             }
-            NowPlayingArtwork(trackUri, artworkLimit) { artworkColor = it }
-            Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.ExtraSmall)) {
+            NowPlayingArtwork(trackUri, artworkLimit, playback.isPlaying) { artworkColor = it }
+            Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
                 Text(
                     playback.title ?: "Nothing playing",
                     style = typography.displayMedium,
@@ -121,30 +127,57 @@ internal fun NowPlayingScreen(
                     modifier = Modifier.semantics { heading() },
                 )
                 playback.artist?.takeIf { it.isNotBlank() }?.let { artist ->
-                    Text(artist, color = colors.onSurfaceVariant, style = typography.titleMedium,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        artist,
+                        color = colors.onSurfaceVariant,
+                        style = typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                if (!playback.isPlaying) {
-                    Text(playback.status, color = colors.onSurfaceVariant, style = typography.bodySmall)
-                }
+                StatusPill(if (playback.isPlaying) "Playing" else playback.status, playback.isPlaying)
             }
-            Column(
-                Modifier.fillMaxWidth().background(colors.surfaceContainerLow, MaterialTheme.shapes.large)
-                    .padding(HowlSpacing.Small),
-                verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
+            HowlGlass(
+                modifier = Modifier.fillMaxWidth(),
+                tint = colors.surface.copy(alpha = 0.78f),
+                frost = true,
+                elevation = 14.dp,
             ) {
-                PlaybackProgress(playback, readPositionMs, onSeek)
-                TransportRow(
-                    playback = playback,
-                    onToggle = onToggle,
-                    onSkipBack = onSkipBack,
-                    onSkipForward = onSkipForward,
-                    onCycleRepeat = onCycleRepeat,
-                    onToggleShuffle = onToggleShuffle,
-                    onVisualizer = onVisualizer,
-                )
+                Column(
+                    Modifier.fillMaxWidth().padding(HowlSpacing.Medium),
+                    verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
+                ) {
+                    PlaybackProgress(playback, readPositionMs, onSeek)
+                    TransportRow(
+                        playback = playback,
+                        onToggle = onToggle,
+                        onSkipBack = onSkipBack,
+                        onSkipForward = onSkipForward,
+                        onCycleRepeat = onCycleRepeat,
+                        onToggleShuffle = onToggleShuffle,
+                        onVisualizer = onVisualizer,
+                    )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun StatusPill(label: String, active: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    HowlGlass(
+        shape = RoundedCornerShape(50),
+        tint = if (active) colors.primaryContainer.copy(alpha = 0.9f) else colors.surface.copy(alpha = 0.7f),
+        contentColor = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        elevation = 2.dp,
+    ) {
+        Text(
+            label,
+            modifier = Modifier.padding(horizontal = HowlSpacing.Medium, vertical = HowlSpacing.Small),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (active) colors.primary else colors.onSurfaceVariant,
+        )
     }
 }
 
@@ -175,8 +208,11 @@ private fun TransportRow(
                 if (playback.hasPreviousTrack) {
                     SkipBackGlyph()
                 } else {
-                    Text("−5 s", style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.clearAndSetSemantics {})
+                    Text(
+                        "−5 s",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.clearAndSetSemantics {},
+                    )
                 }
             }
             HowlIconButton(
@@ -194,8 +230,11 @@ private fun TransportRow(
                 if (playback.hasNextTrack) {
                     SkipForwardGlyph()
                 } else {
-                    Text("+15 s", style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.clearAndSetSemantics {})
+                    Text(
+                        "+15 s",
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.clearAndSetSemantics {},
+                    )
                 }
             }
         }
@@ -226,25 +265,58 @@ private fun TransportRow(
 }
 
 @Composable
-private fun NowPlayingArtwork(uri: String?, sizeLimit: Dp, onArtworkColor: (Color?) -> Unit) {
+private fun NowPlayingArtwork(
+    uri: String?,
+    sizeLimit: Dp,
+    playing: Boolean,
+    onArtworkColor: (Color?) -> Unit,
+) {
     val reduceMotion = LocalMotionMode.current != MotionMode.Full
     val shape = MaterialTheme.shapes.large
-    val outline = MaterialTheme.colorScheme.outlineVariant
+    val colors = MaterialTheme.colorScheme
+    val spin = if (!reduceMotion && playing) OrbitSpin() else 18f
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val artworkSize = maxWidth.coerceAtMost(sizeLimit)
-        Box(Modifier.size(artworkSize).clip(shape).border(1.dp, outline, shape).clearAndSetSemantics {}) {
-            val cover: @Composable (String?) -> Unit = { trackUri ->
-                AlbumArt(
-                    trackUri,
-                    artworkSize,
-                    onArtworkColor = onArtworkColor.takeIf { trackUri == uri },
-                    placeholder = { RecordPlaceholder() },
+        Box(Modifier.size(artworkSize + 96.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}) {
+                drawGlassOrbit(spin, colors.primary, colors.secondary, colors.tertiary, colors.surfaceContainerLowest)
+            }
+            Box(Modifier.size(artworkSize).clip(shape).clearAndSetSemantics {}) {
+                val cover: @Composable (String?) -> Unit = { trackUri ->
+                    AlbumArt(
+                        trackUri,
+                        artworkSize,
+                        onArtworkColor = onArtworkColor.takeIf { trackUri == uri },
+                        placeholder = { RecordPlaceholder() },
+                    )
+                }
+                if (reduceMotion) cover(uri)
+                else Crossfade(uri, animationSpec = HowlMotion.fade(), label = "Artwork", content = cover)
+                Box(
+                    Modifier.fillMaxSize().drawWithCache {
+                        val gloss = Brush.verticalGradient(
+                            0f to colors.onSurface.copy(alpha = 0.16f),
+                            0.28f to Color.Transparent,
+                            1f to colors.background.copy(alpha = 0.18f),
+                        )
+                        onDrawBehind { drawRect(gloss) }
+                    },
                 )
             }
-            if (reduceMotion) cover(uri)
-            else Crossfade(uri, animationSpec = HowlMotion.fade(), label = "Artwork", content = cover)
         }
     }
+}
+
+@Composable
+private fun OrbitSpin(): Float {
+    val transition = rememberInfiniteTransition(label = "artwork-orbit")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 28_000, easing = LinearEasing)),
+        label = "orbit-angle",
+    )
+    return angle
 }
 
 @Composable

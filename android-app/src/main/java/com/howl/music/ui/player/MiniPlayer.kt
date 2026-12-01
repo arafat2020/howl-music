@@ -1,6 +1,5 @@
 package com.howl.music.ui.player
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -8,13 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -32,6 +31,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.howl.music.ui.components.AlbumArt
 import com.howl.music.ui.components.HowlIconButton
+import com.howl.music.ui.theme.HowlGlass
 import com.howl.music.ui.theme.HowlSpacing
 import kotlinx.coroutines.delay
 
@@ -75,13 +75,14 @@ internal fun MiniPlayer(
         playback.upcomingCount > 0 -> "${playback.upcomingCount} up next"
         else -> playback.status
     }
-    Surface(
+    HowlGlass(
         modifier = modifier.fillMaxWidth(),
         shape = MaterialTheme.shapes.large,
-        color = colors.surfaceContainer,
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f)),
+        tint = colors.surface.copy(alpha = 0.82f),
+        frost = true,
+        elevation = 16.dp,
     ) {
-        Column {
+        Column(Modifier.padding(bottom = HowlSpacing.ExtraSmall)) {
             MiniProgress(playback, readPositionMs)
             BoxWithConstraints(
                 Modifier.fillMaxWidth().padding(
@@ -101,8 +102,11 @@ internal fun MiniPlayer(
                         horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Medium),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        AlbumArt(playback.artworkTrackUri, 40.dp,
-                            Modifier.clip(MaterialTheme.shapes.small))
+                        AlbumArt(
+                            playback.artworkTrackUri,
+                            40.dp,
+                            Modifier.clip(MaterialTheme.shapes.small),
+                        )
                         Column(Modifier.weight(1f)) {
                             Text(
                                 playback.title ?: "Nothing playing",
@@ -111,9 +115,9 @@ internal fun MiniPlayer(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                subtitle,
+                                if (playback.isPlaying && subtitle == playback.artist) "Playing · $subtitle" else subtitle,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = colors.onSurfaceVariant,
+                                color = if (playback.isPlaying) colors.primary else colors.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -159,15 +163,31 @@ private fun MiniProgress(playback: PlaybackUiState, readPositionMs: () -> Long) 
     }
     val duration = playback.durationMs
     if (duration <= 0) return
-    val fraction = (position.toFloat() / duration).coerceIn(0f, 1f)
     val colors = MaterialTheme.colorScheme
+    val fraction = (position.toFloat() / duration).coerceIn(0f, 1f)
+    val active = playback.canSeek || playback.isPlaying
     Box(
-        Modifier.fillMaxWidth().height(3.dp).clip(MaterialTheme.shapes.extraSmall)
-            .background(colors.outlineVariant.copy(alpha = 0.55f)),
+        Modifier.fillMaxWidth().height(18.dp).padding(
+            start = HowlSpacing.Medium, top = HowlSpacing.Small, end = HowlSpacing.Medium,
+        ),
     ) {
         Box(
-            Modifier.fillMaxWidth(fraction).fillMaxHeight()
-                .background(if (playback.canSeek || playback.isPlaying) colors.primary else colors.outline),
+            Modifier.align(Alignment.CenterStart).fillMaxWidth().height(4.dp)
+                .clip(CircleShape)
+                .background(colors.outlineVariant.copy(alpha = 0.55f)),
         )
+        if (fraction > 0f) {
+            Box(
+                Modifier.align(Alignment.CenterStart).fillMaxWidth(fraction).height(4.dp)
+                    .clip(CircleShape)
+                    .background(if (active) colors.primary else colors.outline),
+            )
+            Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(fraction).height(4.dp)) {
+                Box(
+                    Modifier.align(Alignment.CenterEnd).size(10.dp)
+                        .background(if (active) colors.primary else colors.outline, CircleShape),
+                )
+            }
+        }
     }
 }
