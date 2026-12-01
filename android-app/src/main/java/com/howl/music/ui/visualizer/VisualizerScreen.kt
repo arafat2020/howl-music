@@ -1,11 +1,22 @@
 package com.howl.music.ui.visualizer
 
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,45 +28,58 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import coil.request.SuccessResult
+import com.howl.music.R
 import com.howl.music.bridge.AnalysisSnapshot
+import com.howl.music.data.artwork.ArtworkRepository
 import com.howl.music.ui.components.HowlButton
 import com.howl.music.ui.player.PlaybackUiState
 import com.howl.music.ui.theme.HowlGlass
+import com.howl.music.ui.theme.HowlPalette
 import com.howl.music.ui.theme.HowlSpacing
+import com.howl.music.ui.theme.HowlTheme
 import com.howl.music.ui.theme.LocalMotionMode
 import com.howl.music.ui.theme.MotionMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.log10
-import kotlin.math.sin
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private enum class Style { Pulse, Levels }
 
@@ -68,14 +92,13 @@ internal fun VisualizerScreen(
     onToggle: () -> Unit,
     onBack: () -> Unit,
 ) {
-    var style by rememberSaveable { mutableStateOf(Style.Pulse) }
     val reducedMotion = LocalMotionMode.current != MotionMode.Full
+    val live = playback.isPlaying && !reducedMotion
     val owner = LocalLifecycleOwner.current
     val read by rememberUpdatedState(readAnalysis)
-    val animate = playback.isPlaying && !reducedMotion
-    val levels = produceState(VisualizerLevels(), animate, playback.mediaId, owner) {
+    val levels by produceState(VisualizerLevels(), live, playback.mediaId, owner) {
         value = VisualizerLevels()
-        if (animate) {
+        if (live) {
             owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 var peak = 0f
                 var rms = 0f
@@ -93,8 +116,53 @@ internal fun VisualizerScreen(
             }
         }
     }
+    VisualizerBody(
+        playback = playback,
+        palette = rememberTrackRing(playback.artworkTrackUri),
+        levels = if (live) levels else VisualizerLevels(0.18f, 0.34f),
+        live = live,
+        reducedMotion = reducedMotion,
+        onToggle = onToggle,
+        onBack = onBack,
+    )
+}
+
+@Composable
+private fun rememberTrackRing(trackUri: String?): RingPalette {
+    val context = LocalContext.current.applicationContext
+    var target by remember { mutableStateOf(ThemeRings) }
+    LaunchedEffect(trackUri) {
+        target = withContext(Dispatchers.IO) {
+            if (trackUri.isNullOrBlank()) return@withContext ThemeRings
+            runCatching {
+                val request = ArtworkRepository.request(context, trackUri, 128) ?: return@runCatching ThemeRings
+                val result = ArtworkRepository.imageLoader(context).execute(request)
+                val bitmap = (result as? SuccessResult)?.drawable.let { it as? BitmapDrawable }?.bitmap
+                    ?: return@runCatching ThemeRings
+                bitmap.ringPalette() ?: ThemeRings
+            }.getOrDefault(ThemeRings)
+        }
+    }
+    val spec = if (LocalMotionMode.current == MotionMode.Full) tween<Color>(680) else snap()
+    val glow by animateColorAsState(target.glow, spec, label = "Ring glow")
+    val mid by animateColorAsState(target.mid, spec, label = "Ring body")
+    val edge by animateColorAsState(target.edge, spec, label = "Ring edge")
+    return RingPalette(glow, mid, edge)
+}
+
+@Composable
+private fun VisualizerBody(
+    playback: PlaybackUiState,
+    palette: RingPalette,
+    levels: VisualizerLevels,
+    live: Boolean,
+    reducedMotion: Boolean,
+    onToggle: () -> Unit,
+    onBack: () -> Unit,
+) {
+    var style by rememberSaveable { mutableStateOf(Style.Pulse) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val visualHeight = (maxHeight * 0.48f).coerceIn(160.dp, 480.dp)
+        val visualHeight = (maxHeight * 0.52f).coerceIn(220.dp, 520.dp)
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HowlSpacing.Screen),
             verticalArrangement = Arrangement.spacedBy(HowlSpacing.Large),
@@ -105,15 +173,22 @@ internal fun VisualizerScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HowlButton("Back", onBack, primary = false)
-                Text("Visualizer", style = MaterialTheme.typography.headlineMedium,
-                    modifier = Modifier.semantics { heading() })
+                Text(
+                    "Visualizer",
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.semantics { heading() },
+                )
             }
             HowlGlass(
                 modifier = Modifier.fillMaxWidth().height(visualHeight),
-                tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.35f),
-                elevation = 14.dp,
+                tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
+                elevation = 16.dp,
             ) {
-                LevelCanvas(style, reducedMotion, { levels.value }, Modifier.fillMaxSize())
+                if (style == Style.Pulse) {
+                    WolfRing(palette, levels, live, Modifier.fillMaxSize())
+                } else {
+                    LevelBars(palette, levels, Modifier.fillMaxSize())
+                }
             }
             Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.ExtraSmall)) {
                 Text(
@@ -125,133 +200,189 @@ internal fun VisualizerScreen(
                 playback.artist?.takeIf { it.isNotBlank() }?.let {
                     Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                if (reducedMotion) Text("Reduced motion", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (reducedMotion) {
+                    Text("Reduced motion", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (!playback.isPlaying) {
+                    Text(playback.status, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
             HowlGlass(
                 modifier = Modifier.fillMaxWidth(),
                 tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
                 frost = true,
             ) {
-            Row(
-                Modifier.fillMaxWidth().selectableGroup().padding(HowlSpacing.Small),
-                horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Style.entries.forEach { choice ->
-                    FilterChip(
-                        selected = style == choice,
-                        onClick = { style = choice },
-                        label = { Text(choice.name) },
+                Row(
+                    Modifier.fillMaxWidth().selectableGroup().padding(HowlSpacing.Small),
+                    horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Style.entries.forEach { choice ->
+                        FilterChip(
+                            selected = style == choice,
+                            onClick = { style = choice },
+                            label = { Text(choice.name) },
+                        )
+                    }
+                    HowlButton(
+                        if (playback.playRequested) "Pause" else "Play",
+                        onToggle,
+                        Modifier.weight(1f),
+                        enabled = playback.canToggle,
                     )
                 }
-                HowlButton(
-                    if (playback.playRequested) "Pause" else "Play",
-                    onToggle,
-                    Modifier.weight(1f),
-                    enabled = playback.canToggle,
-                )
-            }
             }
         }
     }
 }
 
 @Composable
-private fun LevelCanvas(
-    style: Style,
-    reducedMotion: Boolean,
-    readLevels: () -> VisualizerLevels,
+private fun WolfRing(
+    palette: RingPalette,
+    levels: VisualizerLevels,
+    live: Boolean,
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    Canvas(
-        modifier.clip(MaterialTheme.shapes.extraLarge).drawWithCache {
-            val stage = Brush.radialGradient(
-                listOf(lerp(colors.surfaceContainerLowest, colors.secondaryContainer, 0.64f),
-                    colors.surfaceContainerLowest),
-                center = Offset(size.width * 0.48f, size.height * 0.38f),
-                radius = size.maxDimension * 0.78f,
+    val energy by animateFloatAsState(
+        levels.rms,
+        if (live) tween(140) else snap(),
+        label = "Ring energy",
+    )
+    val kick by animateFloatAsState(
+        levels.peak,
+        if (live) tween(90) else snap(),
+        label = "Ring kick",
+    )
+    val spin = if (live) spinningRing() else -16f
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}) {
+            drawGlassRing(
+                spin = spin,
+                energy = energy,
+                kick = kick,
+                glow = palette.glow,
+                mid = palette.mid,
+                edge = palette.edge,
+                shadow = colors.surfaceContainerLowest,
+                sheen = HowlPalette.Neutral,
             )
-            onDrawBehind { drawRect(stage) }
-        },
-    ) {
-        val levels = if (reducedMotion) VisualizerLevels(0.58f, 0.35f) else readLevels()
-        val peak = levels.peak
-        val rms = levels.rms
-        val radius = size.minDimension / 2
-        when (style) {
-            Style.Pulse -> drawOrbit(peak, rms, colors.primary, colors.secondary, colors.surfaceContainerLowest)
-            Style.Levels -> {
-                val width = size.width * 0.7f
-                val height = radius * 0.13f
-                val left = (size.width - width) / 2
-                val shape = CornerRadius(height / 2)
-                drawRoundRect(colors.outlineVariant, Offset(left, center.y - height * 1.55f),
-                    Size(width, height), shape)
-                drawRoundRect(colors.outlineVariant, Offset(left, center.y + height * 0.55f),
-                    Size(width, height), shape)
-                drawRoundRect(colors.primary, Offset(left, center.y - height * 1.55f),
-                    Size(width * peak, height), shape)
-                drawRoundRect(colors.secondary, Offset(left, center.y + height * 0.55f),
-                    Size(width * rms, height), shape)
-            }
         }
+        Image(
+            painter = painterResource(R.drawable.howl_wolf_splash),
+            contentDescription = "Howl",
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(0.34f),
+        )
     }
 }
 
-private fun DrawScope.drawOrbit(peak: Float, rms: Float, lime: Color, violet: Color, shadow: Color) {
+@Composable
+private fun spinningRing(): Float {
+    val transition = rememberInfiniteTransition(label = "Wolf ring")
+    val angle by transition.animateFloat(
+        initialValue = -16f,
+        targetValue = 344f,
+        animationSpec = infiniteRepeatable(tween(durationMillis = 28_000, easing = LinearEasing)),
+        label = "Wolf ring angle",
+    )
+    return angle
+}
+
+private fun DrawScope.drawGlassRing(
+    spin: Float,
+    energy: Float,
+    kick: Float,
+    glow: Color,
+    mid: Color,
+    edge: Color,
+    shadow: Color,
+    sheen: Color,
+) {
     val unit = size.minDimension
-    val origin = Offset(center.x, size.height * 0.46f)
-    val horizon = Offset(center.x, size.height * 0.66f)
-    val fine = 1.dp.toPx()
-
-    // Shallow perspective grid anchors the floating record-like rings.
-    for (column in -4..4) {
-        val foot = Offset(center.x + size.width * column / 6f, size.height)
-        drawLine(violet.copy(alpha = 0.12f), horizon, foot, fine)
-    }
-    for (row in 1..6) {
-        val progress = row / 6f
-        val y = horizon.y + (size.height - horizon.y) * progress * progress
-        val halfWidth = size.width * (0.14f + progress * 0.46f)
-        drawLine(violet.copy(alpha = 0.14f * progress),
-            Offset(center.x - halfWidth, y), Offset(center.x + halfWidth, y), fine)
-    }
-
-    val coreRadius = unit * (0.095f + rms * 0.045f)
-    val light = origin - Offset(coreRadius * 0.36f, coreRadius * 0.38f)
+    val origin = center
+    drawOval(
+        shadow.copy(alpha = 0.55f),
+        topLeft = Offset(origin.x - unit * 0.32f, origin.y + unit * 0.20f),
+        size = Size(unit * 0.64f, unit * 0.09f),
+    )
+    val halo = unit * (0.42f + kick * 0.08f)
     drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(lerp(violet, lime, 0.42f), violet.copy(alpha = 0.72f), shadow),
-            center = light,
-            radius = coreRadius * 1.5f,
+        Brush.radialGradient(
+            listOf(glow.copy(alpha = 0.07f + kick * 0.16f), Color.Transparent),
+            center = origin,
+            radius = halo,
         ),
-        radius = coreRadius,
+        radius = halo,
         center = origin,
     )
-    drawCircle(lime.copy(alpha = 0.48f + peak * 0.4f), coreRadius * 0.10f, light)
-
-    rotate(-17f, origin) {
-        for (ring in 0..3) {
-            val spread = ring / 3f
-            val xRadius = unit * (0.18f + spread * 0.18f + peak * 0.04f)
-            val yRadius = xRadius * (0.33f + spread * 0.15f + rms * 0.12f)
-            val bounds = Size(xRadius * 2, yRadius * 2)
-            val topLeft = origin - Offset(xRadius, yRadius)
-            val ink = lerp(violet, lime, 0.24f + spread * 0.68f)
-            val weight = unit * (0.006f + spread * 0.007f)
-            val outline = Stroke(weight, cap = StrokeCap.Round)
-            drawOval(ink.copy(alpha = 0.24f), topLeft, bounds, style = outline)
-            // The lit front edge sits over an offset darker edge to suggest thickness.
-            drawArc(shadow.copy(alpha = 0.72f), 12f, 155f, false,
-                topLeft + Offset(0f, weight), bounds, style = Stroke(weight * 1.45f))
-            drawArc(ink.copy(alpha = 0.72f + peak * 0.28f), 12f, 155f, false,
-                topLeft, bounds, style = outline)
-            val angle = (ring * 1.56 + peak * 0.65 + 0.25)
-            val marker = origin + Offset(xRadius * cos(angle).toFloat(), yRadius * sin(angle).toFloat())
-            drawCircle(ink.copy(alpha = 0.18f), weight * 2.1f, marker)
-            drawCircle(ink, weight * 0.82f, marker)
+    rotate(spin, origin) {
+        for (ring in 0..2) {
+            val spread = ring / 2f
+            val ink = when (ring) {
+                0 -> mid
+                1 -> glow
+                else -> edge
+            }
+            val xRadius = unit * (0.24f + spread * 0.11f + kick * 0.018f)
+            val yRadius = xRadius * (0.36f + spread * 0.06f + energy * 0.05f)
+            val ringOrigin = origin + Offset(0f, unit * spread * 0.018f)
+            val topLeft = ringOrigin - Offset(xRadius, yRadius)
+            val bounds = Size(xRadius * 2f, yRadius * 2f)
+            val weight = unit * (0.010f + spread * 0.004f + energy * 0.003f)
+            drawOval(ink.copy(alpha = 0.22f), topLeft, bounds, style = Stroke(weight * 2.4f))
+            drawArc(
+                shadow.copy(alpha = 0.78f),
+                startAngle = 18f,
+                sweepAngle = 148f,
+                useCenter = false,
+                topLeft = topLeft + Offset(0f, weight * 0.8f),
+                size = bounds,
+                style = Stroke(weight * 1.35f, cap = StrokeCap.Round),
+            )
+            val highlight = lerp(ink, sheen, 0.62f)
+            drawArc(
+                highlight.copy(alpha = 0.78f + kick * 0.2f),
+                startAngle = 206f,
+                sweepAngle = 112f,
+                useCenter = false,
+                topLeft = topLeft,
+                size = bounds,
+                style = Stroke(weight * 1.05f, cap = StrokeCap.Round),
+            )
+            val angle = ring * 2.05f + kick * 0.8f
+            val bead = ringOrigin + Offset(
+                (xRadius * cos(angle)).toFloat(),
+                (yRadius * sin(angle)).toFloat(),
+            )
+            drawCircle(ink.copy(alpha = 0.22f), weight * 2.1f, bead)
+            drawCircle(highlight, weight * 0.72f, bead)
         }
+    }
+    val well = unit * 0.2f
+    drawCircle(shadow.copy(alpha = 0.78f), well, origin)
+    drawCircle(
+        Brush.radialGradient(
+            listOf(sheen.copy(alpha = 0.16f), Color.Transparent),
+            center = origin - Offset(well * 0.28f, well * 0.34f),
+            radius = well * 1.2f,
+        ),
+        radius = well,
+        center = origin,
+    )
+}
+
+@Composable
+private fun LevelBars(palette: RingPalette, levels: VisualizerLevels, modifier: Modifier) {
+    val track = MaterialTheme.colorScheme.outlineVariant
+    Canvas(modifier.clip(MaterialTheme.shapes.extraLarge)) {
+        val width = size.width * 0.7f
+        val height = size.minDimension * 0.045f
+        val left = (size.width - width) / 2
+        val shape = CornerRadius(height / 2)
+        drawRoundRect(track, Offset(left, center.y - height * 1.7f), Size(width, height), shape)
+        drawRoundRect(track, Offset(left, center.y + height * 0.7f), Size(width, height), shape)
+        drawRoundRect(palette.glow, Offset(left, center.y - height * 1.7f), Size(width * levels.peak, height), shape)
+        drawRoundRect(palette.mid, Offset(left, center.y + height * 0.7f), Size(width * levels.rms, height), shape)
     }
 }
 
@@ -261,6 +392,78 @@ private fun smooth(previous: Float, next: Float): Float =
 private fun displayLevel(level: Float): Float {
     if (level <= 0f) return 0f
     val fraction = ((20f * log10(level) + 48f) / 48f).coerceIn(0f, 1f)
-    // Skip redraws when a level changes by less than a display step.
     return (fraction * 64f).roundToInt() / 64f
+}
+
+private fun previewPlayback(playing: Boolean) = PlaybackUiState(
+    mediaId = "preview",
+    artist = "Nova Kite",
+    title = "Midnight Circuit",
+    status = if (playing) "Playing" else "Paused",
+    playRequested = playing,
+    canToggle = true,
+    isPlaying = playing,
+)
+
+private fun coverPalette(): RingPalette {
+    val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val paint = android.graphics.Paint()
+    paint.color = 0xFF143A86.toInt()
+    canvas.drawRect(0f, 0f, 32f, 32f, paint)
+    paint.color = 0xFFE23B6A.toInt()
+    canvas.drawRect(0f, 0f, 20f, 20f, paint)
+    paint.color = 0xFFF2C14E.toInt()
+    canvas.drawRect(16f, 16f, 32f, 32f, paint)
+    val ring = bitmap.ringPalette() ?: ThemeRings
+    bitmap.recycle()
+    return ring
+}
+
+@Preview(name = "Visualizer artwork", widthDp = 393, heightDp = 780)
+@Composable
+internal fun VisualizerArtworkPreview() {
+    HowlTheme {
+        VisualizerBody(
+            playback = previewPlayback(playing = true),
+            palette = remember { coverPalette() },
+            levels = VisualizerLevels(peak = 0.78f, rms = 0.52f),
+            live = true,
+            reducedMotion = false,
+            onToggle = {},
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Visualizer theme", widthDp = 393, heightDp = 780)
+@Composable
+internal fun VisualizerThemePreview() {
+    HowlTheme {
+        VisualizerBody(
+            playback = previewPlayback(playing = true),
+            palette = ThemeRings,
+            levels = VisualizerLevels(peak = 0.62f, rms = 0.4f),
+            live = true,
+            reducedMotion = false,
+            onToggle = {},
+            onBack = {},
+        )
+    }
+}
+
+@Preview(name = "Visualizer paused", widthDp = 393, heightDp = 780)
+@Composable
+internal fun VisualizerPausedPreview() {
+    HowlTheme {
+        VisualizerBody(
+            playback = previewPlayback(playing = false),
+            palette = remember { coverPalette() },
+            levels = VisualizerLevels(peak = 0.18f, rms = 0.34f),
+            live = false,
+            reducedMotion = false,
+            onToggle = {},
+            onBack = {},
+        )
+    }
 }
