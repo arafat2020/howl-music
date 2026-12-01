@@ -188,13 +188,23 @@ void TruePeakLimiter::designKernel() noexcept {
 }
 
 void TruePeakLimiter::prepare(double sampleRate, int32_t maxBlock, int32_t channels) {
+    // Only a limiter that was already delaying has a tail to fade.
+    // A bypassed graph must come back from prepare as a bypass.
+    const bool live = delaying_;
+    std::vector<float> held = lastOut_;
     prepared_ = false;
     lookahead_ = 0;
     gain_ = 1.0f;
     history_.clear();
     truePeak_.clear();
     allowed_.clear();
-    if (!std::isfinite(sampleRate) || sampleRate <= 0.0 || maxBlock <= 0 || channels <= 0) return;
+    delay_.clear();
+    gainDelay_.clear();
+    if (!std::isfinite(sampleRate) || sampleRate <= 0.0 || maxBlock <= 0 || channels <= 0) {
+        passedAudio_ = false;
+        delaying_ = false;
+        return;
+    }
     const int maxLook = std::max(1, static_cast<int>(std::floor(sampleRate * 0.005)));
     int look = static_cast<int>(std::lround(sampleRate * EqParams::kLimiterLookaheadSeconds));
     if (look < 1) look = 1;
@@ -205,26 +215,58 @@ void TruePeakLimiter::prepare(double sampleRate, int32_t maxBlock, int32_t chann
     channels_ = channels;
     maxBlock_ = maxBlock;
     ceiling_ = truePeakCeilingLinear();
-    const double attackSamples = std::max(1.0, EqParams::kLimiterAttackSeconds * sampleRate);
+    sampleTarget_ = ceiling_ / kReconstructionMargin;
+    // The attack has to finish inside the delay, or the peak leaves early.
+    const double attackSamples = std::min(
+        std::max(1.0, EqParams::kLimiterAttackSeconds * sampleRate),
+        static_cast<double>(look));
     const double releaseSamples = std::max(1.0, EqParams::kLimiterReleaseSeconds * sampleRate);
-    // Full-range steps, so a reduction of any depth returns to exactly 1
-    // inside one release time and falls inside one attack time.
     attackStep_ = static_cast<float>(1.0 / attackSamples);
     releaseStep_ = static_cast<float>(1.0 / releaseSamples);
+    attackSpan_ = std::max(1, static_cast<int>(std::ceil(attackSamples)));
     holdSamples_ = std::max(1, static_cast<int>(std::lround(EqParams::kLimiterHoldSeconds * sampleRate)));
     designKernel();
     history_.assign(static_cast<std::size_t>(channels) * kTaps, 0.0f);
     truePeak_.assign(static_cast<std::size_t>(maxBlock), 0.0f);
     allowed_.assign(static_cast<std::size_t>(maxBlock), 1.0f);
-    window_.assign(static_cast<std::size_t>(maxBlock) + 1u, 0);
+    delay_.assign(static_cast<std::size_t>(look) * static_cast<std::size_t>(channels), 0.0f);
+    gainDelay_.assign(static_cast<std::size_t>(look), 1.0f);
+    lastOut_.assign(static_cast<std::size_t>(channels), 0.0f);
+    scratch_.assign(static_cast<std::size_t>(maxBlock) * static_cast<std::size_t>(channels), 0.0f);
+    envelope_.assign(static_cast<std::size_t>(maxBlock + look), 1.0f);
+    delayNext_.assign(delay_.size(), 0.0f);
+    gainNext_.assign(gainDelay_.size(), 1.0f);
+    delayPos_ = 0;
+    holdLeft_ = 0;
+    bypassFade_ = 0;
+    engageFade_ = 0;
+    resetFade_ = 0;
+    delaying_ = false;
+    passedAudio_ = false;
     prepared_ = true;
-    reset();
+    // A rate change throws away the old delay. Fade from the last output
+    // sample instead of stepping to silence.
+    if (live && static_cast<int>(held.size()) == channels) {
+        lastOut_ = held;
+        resetFade_ = look;
+        delaying_ = true;
+        passedAudio_ = true;
+    }
 }
 
 void TruePeakLimiter::reset() noexcept {
     gain_ = 1.0f;
     holdLeft_ = 0;
+    delayPos_ = 0;
+    bypassFade_ = 0;
+    engageFade_ = 0;
+    resetFade_ = 0;
+    delaying_ = false;
+    passedAudio_ = false;
     std::fill(history_.begin(), history_.end(), 0.0f);
+    std::fill(delay_.begin(), delay_.end(), 0.0f);
+    std::fill(gainDelay_.begin(), gainDelay_.end(), 1.0f);
+    std::fill(lastOut_.begin(), lastOut_.end(), 0.0f);
 }
 
 float TruePeakLimiter::sampleAt(
@@ -295,115 +337,146 @@ float interleavedTruePeak4x(const float* interleaved, int32_t frames, int32_t ch
 
 void TruePeakLimiter::process(
     float* interleaved, int32_t frames, int32_t channels, bool enabled) noexcept {
-    if (!enabled) {
-        if (gain_ != 1.0f) reset();
-        return;
-    }
     if (!prepared_ || interleaved == nullptr || frames <= 0 || channels != channels_ ||
-        frames > maxBlock_) {
+        frames > maxBlock_ || lookahead_ <= 0) {
         return;
     }
-    const float blockPeak = scan(interleaved, frames);
-    // 0 dBFS true peak is the threshold. A full-scale sine sits on it and
-    // must pass through unchanged. Above it, the gain target is -0.1 dBTP.
-    constexpr float kFullScale = 1.0f;
-    if (blockPeak <= kFullScale && gain_ == 1.0f) {
+    if (!enabled) {
+        if (delaying_ && bypassFade_ == 0) bypassFade_ = lookahead_;
+        const int32_t L = lookahead_;
+        for (int32_t frame = 0; frame < frames; ++frame) {
+            const int32_t pos = delayPos_;
+            if (bypassFade_ > 0) {
+                const float dryMix = 1.0f - static_cast<float>(bypassFade_ - 1) / static_cast<float>(L);
+                float* sample = interleaved + static_cast<std::ptrdiff_t>(frame * channels);
+                for (int32_t channel = 0; channel < channels; ++channel) {
+                    const float dry = sample[channel];
+                    const float delayed = delay_[static_cast<std::size_t>(pos * channels + channel)];
+                    const float mixed = (1.0f - dryMix) * delayed + dryMix * dry;
+                    delay_[static_cast<std::size_t>(pos * channels + channel)] = dry;
+                    sample[channel] = mixed;
+                    lastOut_[static_cast<std::size_t>(channel)] = mixed;
+                }
+                gainDelay_[static_cast<std::size_t>(pos)] = 1.0f;
+                if (--bypassFade_ == 0) delaying_ = false;
+            } else {
+                float* sample = interleaved + static_cast<std::ptrdiff_t>(frame * channels);
+                for (int32_t channel = 0; channel < channels; ++channel) {
+                    delay_[static_cast<std::size_t>(pos * channels + channel)] = sample[channel];
+                    lastOut_[static_cast<std::size_t>(channel)] = sample[channel];
+                }
+                gainDelay_[static_cast<std::size_t>(pos)] = 1.0f;
+            }
+            delayPos_ = pos + 1 == L ? 0 : pos + 1;
+        }
+        gain_ = 1.0f;
         holdLeft_ = 0;
+        passedAudio_ = true;
         captureHistory(interleaved, frames);
         return;
     }
-    const int32_t look = std::max(lookahead_, 1);
-    // Sliding-window maximum of the true peak over the lookahead. The ring
-    // is sized in prepare(); nothing here allocates.
-    const int cap = static_cast<int>(window_.size());
-    int head = 0;
-    int tail = 0;
-    auto popFront = [&](int oldest) {
-        while (head != tail && window_[static_cast<std::size_t>(head)] < oldest) {
-            head = (head + 1) % cap;
-        }
-    };
-    auto push = [&](int index) {
-        const float level = truePeak_[static_cast<std::size_t>(index)];
-        while (head != tail) {
-            const int previous = (tail - 1 + cap) % cap;
-            if (truePeak_[static_cast<std::size_t>(window_[static_cast<std::size_t>(previous)])] > level) {
-                break;
-            }
-            tail = previous;
-        }
-        window_[static_cast<std::size_t>(tail)] = index;
-        tail = (tail + 1) % cap;
-    };
-    for (int32_t frame = 0; frame < frames; ++frame) {
-        popFront(frame);
-        const int32_t ahead = std::min(frames - 1, frame + look - 1);
-        while (tail == head || window_[static_cast<std::size_t>((tail - 1 + cap) % cap)] < ahead) {
-            const int next = tail == head ? frame : window_[static_cast<std::size_t>((tail - 1 + cap) % cap)] + 1;
-            if (next > ahead) break;
-            push(next);
-        }
-        const float peak = truePeak_[static_cast<std::size_t>(window_[static_cast<std::size_t>(head)])];
-        allowed_[static_cast<std::size_t>(frame)] =
-            (std::isfinite(peak) && peak > kFullScale) ? ceiling_ / peak : 1.0f;
+    if (!delaying_) {
+        delaying_ = true;
+        if (passedAudio_) engageFade_ = lookahead_;
     }
-    // Hold the deepest reduction across a low-frequency cycle, then release.
-    // Without the hold the gain lifts between 60 Hz crests and snaps back.
-    float floor = gain_;
-    for (int32_t frame = 0; frame < frames; ++frame) {
-        const float target = allowed_[static_cast<std::size_t>(frame)];
-        // An equal crest refreshes the hold. A higher target (quieter
-        // signal) does not, so a decaying ring still releases.
-        if (target < floor) {
-            floor = target;
-            holdLeft_ = holdSamples_;
-        } else if (target == floor) {
-            holdLeft_ = holdSamples_;
-        } else if (holdLeft_ > 0) {
-            --holdLeft_;
-        } else if (floor < target) {
-            floor += releaseStep_;
-            if (floor > target) floor = target;
-            if (floor >= 1.0f) {
-                floor = 1.0f;
-                holdLeft_ = 0;
-            }
-        }
-        allowed_[static_cast<std::size_t>(frame)] = floor;
-    }
-    // The window drops in a step. Spread that drop backward over the attack
-    // so the gain arrives at the target instead of jumping.
-    for (int32_t frame = frames - 2; frame >= 0; --frame) {
-        const float risen = allowed_[static_cast<std::size_t>(frame + 1)] + attackStep_;
-        if (risen < allowed_[static_cast<std::size_t>(frame)]) {
-            allowed_[static_cast<std::size_t>(frame)] = risen > 1.0f ? 1.0f : risen;
-        }
-    }
-    float gain = gain_;
-    bool reduce = false;
-    for (int32_t frame = 0; frame < frames; ++frame) {
-        const float capGain = allowed_[static_cast<std::size_t>(frame)];
-        // Hold and release are already in the envelope. Copy it.
-        gain = capGain;
-        if (gain >= 1.0f) gain = 1.0f;
-        if (!(gain > 0.0f) || !std::isfinite(gain)) gain = 1.0f;
-        allowed_[static_cast<std::size_t>(frame)] = gain;
-        if (gain < 1.0f) reduce = true;
-    }
-    gain_ = gain;
+    const float blockPeak = scan(interleaved, frames);
+    (void)blockPeak;
     captureHistory(interleaved, frames);
-    if (!reduce) return;
-    float* sample = interleaved;
+    constexpr float kFullScale = 1.0f;
+    const int32_t L = lookahead_;
+    std::copy_n(interleaved, static_cast<std::size_t>(frames * channels), scratch_.begin());
+    for (int32_t i = 0; i < L; ++i) {
+        envelope_[static_cast<std::size_t>(i)] =
+            gainDelay_[static_cast<std::size_t>((delayPos_ + i) % L)];
+    }
     for (int32_t frame = 0; frame < frames; ++frame) {
-        const float frameGain = allowed_[static_cast<std::size_t>(frame)];
-        if (frameGain == 1.0f) {
-            sample += channels;
-            continue;
+        const float prev = envelope_[static_cast<std::size_t>(L - 1 + frame)];
+        const float peak = truePeak_[static_cast<std::size_t>(frame)];
+        float target = 1.0f;
+        if (std::isfinite(peak) && peak > kFullScale) {
+            target = sampleTarget_ / peak;
+            if (!(target > 0.0f) || target > 1.0f) target = 1.0f;
         }
-        for (int32_t channel = 0; channel < channels; ++channel) {
-            *sample++ *= frameGain;
+        float scheduled = prev;
+        if (target < prev) {
+            scheduled = target;
+            holdLeft_ = holdSamples_;
+        } else if (holdLeft_ > 0 && target > prev) {
+            --holdLeft_;
+            scheduled = prev;
+        } else if (target <= prev) {
+            scheduled = prev;
+            holdLeft_ = holdSamples_;
+        } else {
+            scheduled = prev + releaseStep_;
+            if (scheduled > target) scheduled = target;
+            if (scheduled > 1.0f) scheduled = 1.0f;
+            if (target >= 1.0f && scheduled + releaseStep_ >= 1.0f) scheduled = 1.0f;
+        }
+        envelope_[static_cast<std::size_t>(L + frame)] = scheduled;
+    }
+    const int envelopeCount = L + frames;
+    for (int i = envelopeCount - 2; i >= 0; --i) {
+        float capGain = envelope_[static_cast<std::size_t>(i + 1)] + attackStep_;
+        if (capGain > 1.0f) capGain = 1.0f;
+        if (envelope_[static_cast<std::size_t>(i)] > capGain) {
+            envelope_[static_cast<std::size_t>(i)] = capGain;
         }
     }
+    for (int32_t frame = 0; frame < frames; ++frame) {
+        const float gExit = envelope_[static_cast<std::size_t>(frame)];
+        float* sample = interleaved + static_cast<std::ptrdiff_t>(frame * channels);
+        for (int32_t channel = 0; channel < channels; ++channel) {
+            float delayed;
+            if (frame < L) {
+                const int slot = (delayPos_ + frame) % L;
+                delayed = delay_[static_cast<std::size_t>(slot * channels_ + channel)];
+            } else {
+                delayed = scratch_[static_cast<std::size_t>((frame - L) * channels + channel)];
+            }
+            const float dry = scratch_[static_cast<std::size_t>(frame * channels + channel)];
+            float shaped = gExit == 1.0f ? delayed : delayed * gExit;
+            if (resetFade_ > 0) {
+                const float blend = 1.0f - static_cast<float>(resetFade_) / static_cast<float>(L);
+                shaped = (1.0f - blend) * lastOut_[static_cast<std::size_t>(channel)] + blend * shaped;
+            }
+            if (engageFade_ > 0) {
+                const float blend = 1.0f - static_cast<float>(engageFade_) / static_cast<float>(L);
+                shaped = (1.0f - blend) * dry + blend * shaped;
+            }
+            sample[channel] = shaped;
+            lastOut_[static_cast<std::size_t>(channel)] = shaped;
+        }
+        if (resetFade_ > 0) --resetFade_;
+        if (engageFade_ > 0) --engageFade_;
+    }
+    if (frames >= L) {
+        for (int32_t i = 0; i < L; ++i) {
+            const int source = frames - L + i;
+            for (int32_t channel = 0; channel < channels; ++channel) {
+                delay_[static_cast<std::size_t>(i * channels_ + channel)] =
+                    scratch_[static_cast<std::size_t>(source * channels + channel)];
+            }
+            gainDelay_[static_cast<std::size_t>(i)] = envelope_[static_cast<std::size_t>(frames + i)];
+        }
+        delayPos_ = 0;
+    } else {
+        const int32_t oldKeep = L - frames;
+        for (int32_t i = 0; i < L; ++i) {
+            for (int32_t channel = 0; channel < channels; ++channel) {
+                const float value = i < oldKeep
+                    ? delay_[static_cast<std::size_t>(((delayPos_ + frames + i) % L) * channels_ + channel)]
+                    : scratch_[static_cast<std::size_t>((i - oldKeep) * channels + channel)];
+                delayNext_[static_cast<std::size_t>(i * channels_ + channel)] = value;
+            }
+            gainNext_[static_cast<std::size_t>(i)] = envelope_[static_cast<std::size_t>(frames + i)];
+        }
+        delay_.swap(delayNext_);
+        gainDelay_.swap(gainNext_);
+        delayPos_ = 0;
+    }
+    gain_ = envelope_[static_cast<std::size_t>(L + frames - 1)];
+    passedAudio_ = true;
 }
 
 }  // namespace howl

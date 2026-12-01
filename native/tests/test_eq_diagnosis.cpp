@@ -112,8 +112,8 @@ TEST(EqDiagnosis, AutoHeadroomHoldsTheSteadySine) {
     settings.preampDb = 12.0f;
     settings.bandsDb.fill(12.0f);
     ASSERT_TRUE(graph.applyDspSettings(settings));
-    howl::TruePeakLimiter meter;
-    meter.prepare(kRate, 512, 2);
+    howl::test::ReferenceTruePeak4x meter;
+    meter.prepare(2);
     howl::test::LimitStats stats;
     for (int block = 0; block < 40; ++block) {
         std::vector<float> buf(512 * 2);
@@ -174,8 +174,8 @@ TEST(EqDiagnosis, HeadroomKeepsMixedSignalBelowCeiling) {
     settings.parametricBands[1] = {howl::ParametricFilterType::Peak, 1300, -8, 2};
     settings.parametricBands[2] = {howl::ParametricFilterType::HighShelf, 1600, 10, 1};
     ASSERT_TRUE(graph.applyDspSettings(settings));
-    howl::TruePeakLimiter meter;
-    meter.prepare(kRate, 256, 2);
+    howl::test::ReferenceTruePeak4x meter;
+    meter.prepare(2);
     howl::test::LimitStats stats;
     for (int block = 0; block < 400; ++block) {
         std::vector<float> buf(256 * 2);

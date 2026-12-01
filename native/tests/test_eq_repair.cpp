@@ -81,8 +81,8 @@ TEST(EqRepair, HeadroomBoundsTheMixedSignalWithTheLimiter) {
     settings.parametricBands[2] = {howl::ParametricFilterType::HighShelf, 1600, 10, 1};
     ASSERT_TRUE(graph.applyDspSettings(settings));
 
-    howl::TruePeakLimiter meter;
-    meter.prepare(44100.0, 256, 2);
+    howl::test::ReferenceTruePeak4x meter;
+    meter.prepare(2);
     howl::test::LimitStats stats;
     for (int block = 0; block < 200; ++block) {
         std::vector<float> buf(256 * 2);

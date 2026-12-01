@@ -244,8 +244,8 @@ TEST(EqState, AutomaticHeadroomAccountsForCombinedBoostAndPreamp) {
             settings.parametricBands[1] = {howl::ParametricFilterType::Peak, 500, 12, 3};
             ASSERT_TRUE(graph.applyDspSettings(settings));
             const double eqPeakDb = howl::test::eqMagnitudePeakDb(settings, rate);
-            howl::TruePeakLimiter meter;
-            meter.prepare(rate, kFrames, 2);
+            howl::test::ReferenceTruePeak4x meter;
+            meter.prepare(2);
             float truePeak = 0.0f;
             int above = 0;
             for (int block = 0; block < 120; ++block) {
@@ -261,7 +261,7 @@ TEST(EqState, AutomaticHeadroomAccountsForCombinedBoostAndPreamp) {
                     graph.process(samples.data(), kFrames, 2);
                 }
                 EXPECT_EQ(allocations, 0u);
-                truePeak = std::max(truePeak, meter.scanTruePeak(samples.data(), kFrames));
+                truePeak = std::max(truePeak, meter.process(samples.data(), kFrames, 2));
                 for (float sample : samples) {
                     if (std::abs(sample) > 1.0f) ++above;
                 }
@@ -291,8 +291,8 @@ TEST(EqState, AutoHeadroomCapsMixedSignalPeaksDuringRapidEdits) {
         settings.parametricBands[1] = {howl::ParametricFilterType::Peak, 1300, -8, 2};
         settings.parametricBands[2] = {howl::ParametricFilterType::HighShelf, 1600, 10, 1};
         ASSERT_TRUE(graph.applyDspSettings(settings));
-        howl::TruePeakLimiter meter;
-        meter.prepare(rate, kFrames, 2);
+        howl::test::ReferenceTruePeak4x meter;
+        meter.prepare(2);
         howl::test::LimitStats stats;
         float previous = 0.0f;
         bool havePrevious = false;

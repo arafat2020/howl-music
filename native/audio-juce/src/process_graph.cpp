@@ -186,7 +186,9 @@ struct ProcessGraph::Impl {
         }
         // An increase in trim is applied before this block, so the boost
         // cannot fade in ahead of the cut.
-        gain.setTargetGainDb(activePreamp - heldAttenuation, heldAttenuation > previousHeld);
+        // Ramp the trim. Snapping it on an upward edit is a one-sample
+        // gain step, and that step is the automation click.
+        gain.setTargetGainDb(activePreamp - heldAttenuation, false);
         eq.setBandGainsDb(state.settings.mode == EqMode::Graphic
             ? state.settings.bandsDb : std::array<float, kEqBandCount>{});
         parametric.setTarget(state.filters);

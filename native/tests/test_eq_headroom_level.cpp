@@ -1,6 +1,7 @@
 #include "howl/dsp/graphic_eq.h"
 #include "howl/dsp/process_graph.h"
 #include "howl/engine.h"
+#include "limit_checks.h"
 
 #include <gtest/gtest.h>
 
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <iostream>
 #include <numbers>
+#include <random>
 #include <vector>
 
 namespace {
@@ -147,7 +149,8 @@ TEST(EqHeadroomLevel, FlatEnabledEqMatchesBypass) {
     flat.bandsDb.fill(0.0f);
     ASSERT_EQ(engine->applyEqState(flat), howl::Status::Ok);
 
-    float maxDiff = 0.0f;
+    std::vector<float> dry;
+    std::vector<float> wet;
     for (int block = 0; block < 40; ++block) {
         std::vector<float> buf(256 * 2);
         for (int i = 0; i < 256; ++i) {
@@ -155,14 +158,20 @@ TEST(EqHeadroomLevel, FlatEnabledEqMatchesBypass) {
             buf[static_cast<std::size_t>(i * 2)] = sample;
             buf[static_cast<std::size_t>(i * 2 + 1)] = -0.5f * sample;
         }
-        const auto dry = buf;
+        dry.insert(dry.end(), buf.begin(), buf.end());
         engine->processPlaybackBlock(buf.data(), 256);
-        for (std::size_t i = 0; i < buf.size(); ++i) {
-            ASSERT_TRUE(std::isfinite(buf[i]));
-            maxDiff = std::max(maxDiff, std::abs(buf[i] - dry[i]));
-        }
+        wet.insert(wet.end(), buf.begin(), buf.end());
     }
-    std::cout << "EqHeadroomLevel.FlatEnabledEqMatchesBypass maxDiff=" << maxDiff << '\n';
+    const int latency = engine->diagnostics().limiter_latency_frames;
+    float maxDiff = 0.0f;
+    ASSERT_GT(latency, 0);
+    ASSERT_LT(latency * 2, static_cast<int>(wet.size()));
+    for (std::size_t i = 0; i + static_cast<std::size_t>(latency * 2) < wet.size(); ++i) {
+        ASSERT_TRUE(std::isfinite(wet[i]));
+        maxDiff = std::max(maxDiff, std::abs(wet[i + static_cast<std::size_t>(latency * 2)] - dry[i]));
+    }
+    std::cout << "EqHeadroomLevel.FlatEnabledEqMatchesBypass maxDiff=" << maxDiff
+              << " latencyFrames=" << latency << '\n';
     EXPECT_LE(maxDiff, 1.0e-6f);
 }
 
@@ -203,4 +212,148 @@ TEST(EqHeadroomLevel, LimiterBlockCpuP99) {
               << " lookaheadFrames=" << graph.limiterLatencyFrames()
               << " lookaheadMs=" << lookaheadMs << '\n';
     EXPECT_LT(p99, 100.0);
+}
+
+TEST(EqHeadroomLevel, LimiterStepToPlus6dBFS_TruePeakBounded) {
+    for (double rate : {44100.0, 48000.0}) {
+        howl::ProcessGraph graph;
+        graph.prepare(rate, 512, 2);
+        howl::DspSettings settings{};
+        settings.autoHeadroom = true;
+        settings.preampDb = 6.0f;
+        ASSERT_TRUE(graph.applyDspSettings(settings));
+        howl::test::ReferenceTruePeak4x meter;
+        meter.prepare(2);
+        float truePeak = 0.0f;
+        int above = 0;
+        std::vector<float> block(512 * 2, 0.0f);
+        for (int i = 0; i < 8; ++i) {
+            graph.process(block.data(), 512, 2);
+            truePeak = std::max(truePeak, meter.process(block.data(), 512, 2));
+        }
+        std::fill(block.begin(), block.end(), 1.0f);
+        for (int i = 0; i < 12; ++i) {
+            graph.process(block.data(), 512, 2);
+            truePeak = std::max(truePeak, meter.process(block.data(), 512, 2));
+            for (float sample : block) {
+                if (std::abs(sample) > 1.0f) ++above;
+            }
+            std::fill(block.begin(), block.end(), 1.0f);
+        }
+        std::cout << "EqHeadroomLevel.LimiterStepToPlus6dBFS_TruePeakBounded rate=" << rate
+                  << " referenceTruePeak=" << truePeak << " above=" << above << '\n';
+        EXPECT_EQ(above, 0) << rate;
+        EXPECT_LE(truePeak, 1.0f) << rate;
+    }
+}
+
+TEST(EqHeadroomLevel, LimiterReportedLatencyMatchesMeasuredDelay) {
+    constexpr double kRate = 48000.0;
+    constexpr int kBlock = 256;
+    howl::ProcessGraph graph;
+    graph.prepare(kRate, kBlock, 2);
+    howl::DspSettings settings{};
+    settings.autoHeadroom = true;
+    ASSERT_TRUE(graph.applyDspSettings(settings));
+    constexpr int kBlocks = 16;
+    std::vector<float> input(static_cast<std::size_t>(kBlocks * kBlock));
+    std::mt19937 rng(7);
+    std::uniform_real_distribution<float> noise(-1.0f, 1.0f);
+    for (float& sample : input) sample = noise(rng);
+    std::vector<float> output;
+    output.reserve(input.size());
+    for (int block = 0; block < kBlocks; ++block) {
+        std::vector<float> buf(static_cast<std::size_t>(kBlock * 2));
+        for (int i = 0; i < kBlock; ++i) {
+            const float sample = input[static_cast<std::size_t>(block * kBlock + i)];
+            buf[static_cast<std::size_t>(i * 2)] = sample;
+            buf[static_cast<std::size_t>(i * 2 + 1)] = -0.5f * sample;
+        }
+        graph.process(buf.data(), kBlock, 2);
+        for (int i = 0; i < kBlock; ++i) output.push_back(buf[static_cast<std::size_t>(i * 2)]);
+    }
+    const int reported = graph.limiterLatencyFrames();
+    int bestLag = 0;
+    double best = -1.0e300;
+    const int maxLag = 400;
+    for (int lag = 0; lag <= maxLag; ++lag) {
+        double sum = 0.0;
+        for (int i = 0; i + lag < static_cast<int>(output.size()); ++i) {
+            sum += static_cast<double>(input[static_cast<std::size_t>(i)]) *
+                   static_cast<double>(output[static_cast<std::size_t>(i + lag)]);
+        }
+        if (sum > best) {
+            best = sum;
+            bestLag = lag;
+        }
+    }
+    std::cout << "EqHeadroomLevel.LimiterReportedLatencyMatchesMeasuredDelay reported=" << reported
+              << " measured=" << bestLag << '\n';
+    EXPECT_NEAR(bestLag, reported, 1);
+}
+
+TEST(EqHeadroomLevel, AutomationClicksStayUnderTwiceSineSlope) {
+    constexpr double kRate = 48000.0;
+    constexpr int kBlock = 256;
+    howl::ProcessGraph steady;
+    steady.prepare(kRate, kBlock, 2);
+    howl::DspSettings loud{};
+    loud.autoHeadroom = true;
+    loud.bandsDb.fill(12.0f);
+    ASSERT_TRUE(steady.applyDspSettings(loud));
+    float steadyDelta = 0.0f;
+    float previous = 0.0f;
+    for (int block = 0; block < 40; ++block) {
+        std::vector<float> buf(static_cast<std::size_t>(kBlock * 2));
+        for (int i = 0; i < kBlock; ++i) {
+            const float sample = std::sin(2.0f * std::numbers::pi_v<float> * (block * kBlock + i) / 48.0f);
+            buf[static_cast<std::size_t>(i * 2)] = buf[static_cast<std::size_t>(i * 2 + 1)] = sample;
+        }
+        steady.process(buf.data(), kBlock, 2);
+        if (block < 8) continue;
+        for (int i = 0; i < kBlock; ++i) {
+            const float sample = buf[static_cast<std::size_t>(i * 2)];
+            steadyDelta = std::max(steadyDelta, std::abs(sample - previous));
+            previous = sample;
+        }
+    }
+    howl::ProcessGraph graph;
+    graph.prepare(kRate, kBlock, 2);
+    howl::DspSettings settings{};
+    settings.autoHeadroom = true;
+    ASSERT_TRUE(graph.applyDspSettings(settings));
+    std::mt19937 rng(11);
+    std::uniform_int_distribution<int> bandPick(0, howl::kEqBandCount - 1);
+    std::uniform_real_distribution<float> gainPick(-12.0f, 12.0f);
+    float editDelta = 0.0f;
+    previous = 0.0f;
+    int samples = 0;
+    int over = 0;
+    const int editEvery = static_cast<int>(kRate * 0.010);
+    for (int block = 0; block < 80; ++block) {
+        if ((block * kBlock) % editEvery < kBlock) {
+            settings.bandsDb[static_cast<std::size_t>(bandPick(rng))] = gainPick(rng);
+            ASSERT_TRUE(graph.applyDspSettings(settings));
+        }
+        std::vector<float> buf(static_cast<std::size_t>(kBlock * 2));
+        for (int i = 0; i < kBlock; ++i) {
+            const float sample = std::sin(2.0f * std::numbers::pi_v<float> * (block * kBlock + i) / 48.0f);
+            buf[static_cast<std::size_t>(i * 2)] = buf[static_cast<std::size_t>(i * 2 + 1)] = sample;
+        }
+        graph.process(buf.data(), kBlock, 2);
+        for (int i = 0; i < kBlock; ++i) {
+            const float sample = buf[static_cast<std::size_t>(i * 2)];
+            const float delta = std::abs(sample - previous);
+            if (block >= 4 && delta > 2.0f * steadyDelta) ++over;
+            editDelta = std::max(editDelta, delta);
+            previous = sample;
+            ++samples;
+        }
+    }
+    const double ratio = steadyDelta > 0.0f ? editDelta / steadyDelta : 0.0;
+    std::cout << "EqHeadroomLevel.AutomationClicksStayUnderTwiceSineSlope ratio=" << ratio
+              << " over=" << over << " steadyDelta=" << steadyDelta << '\n';
+    EXPECT_GT(steadyDelta, 0.0f);
+    EXPECT_LT(editDelta, 2.0f * steadyDelta);
+    EXPECT_EQ(over, 0);
 }

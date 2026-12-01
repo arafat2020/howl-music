@@ -100,6 +100,108 @@ inline double smpteImdPercent(const DspSettings& settings, double rate) {
     return 100.0 * std::sqrt(side / carrier);
 }
 
+// Test-only 4x true-peak meter. Kaiser sinc, 64 taps. It does not call the
+// limiter and does not share its kernel.
+class ReferenceTruePeak4x {
+public:
+    static constexpr int kTaps = 64;
+    static constexpr int kPhases = 3;
+
+    void prepare(int channels) {
+        channels_ = std::max(1, channels);
+        history_.assign(static_cast<std::size_t>(channels_) * kTaps, 0.0f);
+        design();
+        reset();
+    }
+
+    void reset() { std::fill(history_.begin(), history_.end(), 0.0f); }
+
+    float process(const float* interleaved, int frames, int channels) {
+        if (interleaved == nullptr || frames <= 0 || channels != channels_) return 0.0f;
+        float block = 0.0f;
+        for (int frame = 0; frame < frames; ++frame) {
+            float framePeak = 0.0f;
+            for (int channel = 0; channel < channels_; ++channel) {
+                const float sample = at(interleaved, frames, channel, frame);
+                framePeak = std::max(framePeak, std::abs(sample));
+                for (int phase = 0; phase < kPhases; ++phase) {
+                    float sum = 0.0f;
+                    for (int tap = 0; tap < kTaps; ++tap) {
+                        sum += kernel_[phase][tap] *
+                               at(interleaved, frames, channel, frame + tap - (kTaps / 2 - 1));
+                    }
+                    framePeak = std::max(framePeak, std::abs(sum));
+                }
+            }
+            block = std::max(block, framePeak);
+        }
+        for (int channel = 0; channel < channels_; ++channel) {
+            for (int tap = 0; tap < kTaps; ++tap) {
+                const int index = frames - kTaps + tap;
+                history_[static_cast<std::size_t>(channel * kTaps + tap)] =
+                    at(interleaved, frames, channel, index);
+            }
+        }
+        return block;
+    }
+
+private:
+    static float bessel(float x) {
+        float sum = 1.0f;
+        float term = 1.0f;
+        const float half = 0.5f * x;
+        for (int k = 1; k < 30; ++k) {
+            term *= half / static_cast<float>(k);
+            term *= half / static_cast<float>(k);
+            sum += term;
+        }
+        return sum;
+    }
+
+    static float sinc(float x) {
+        if (std::abs(x) < 1.0e-6f) return 1.0f;
+        const float pix = static_cast<float>(std::numbers::pi) * x;
+        return std::sin(pix) / pix;
+    }
+
+    void design() {
+        constexpr float beta = 10.0f;
+        const float i0Beta = bessel(beta);
+        const float center = 0.5f * static_cast<float>(kTaps - 1);
+        for (int phase = 0; phase < kPhases; ++phase) {
+            const float frac = static_cast<float>(phase + 1) / static_cast<float>(kPhases + 1);
+            float sum = 0.0f;
+            for (int tap = 0; tap < kTaps; ++tap) {
+                const float r = 2.0f * static_cast<float>(tap) / static_cast<float>(kTaps - 1) - 1.0f;
+                const float window = bessel(beta * std::sqrt(std::max(0.0f, 1.0f - r * r))) / i0Beta;
+                kernel_[phase][tap] = sinc(static_cast<float>(tap) - center - frac) * window;
+                sum += kernel_[phase][tap];
+            }
+            if (sum != 0.0f) {
+                for (int tap = 0; tap < kTaps; ++tap) kernel_[phase][tap] /= sum;
+            }
+        }
+    }
+
+    float at(const float* interleaved, int frames, int channel, int index) const {
+        if (index >= frames) {
+            if (frames <= 0) return 0.0f;
+            index = frames - 1;
+        }
+        if (index >= 0) {
+            const float sample = interleaved[static_cast<std::size_t>(index * channels_ + channel)];
+            return std::isfinite(sample) ? sample : 0.0f;
+        }
+        const int slot = kTaps + index;
+        if (slot < 0) return 0.0f;
+        return history_[static_cast<std::size_t>(channel * kTaps + slot)];
+    }
+
+    int channels_ = 0;
+    float kernel_[kPhases][kTaps]{};
+    std::vector<float> history_;
+};
+
 struct LimitStats {
     float samplePeak = 0.0f;
     float truePeak = 0.0f;
@@ -109,9 +211,9 @@ struct LimitStats {
     int aboveFullScale = 0;
 };
 
-inline void accumulateLimitStats(LimitStats& stats, TruePeakLimiter& meter, const float* interleaved,
+inline void accumulateLimitStats(LimitStats& stats, ReferenceTruePeak4x& meter, const float* interleaved,
                                  int frames, int channels, float ceiling) {
-    stats.truePeak = std::max(stats.truePeak, meter.scanTruePeak(interleaved, frames));
+    stats.truePeak = std::max(stats.truePeak, meter.process(interleaved, frames, channels));
     for (int frame = 0; frame < frames; ++frame) {
         const float sample = interleaved[static_cast<std::size_t>(frame * channels)];
         if (!std::isfinite(sample)) {
