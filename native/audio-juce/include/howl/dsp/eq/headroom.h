@@ -14,13 +14,14 @@ namespace howl {
  * A ProcessGraph caller that leaves the flag false still runs untrimmed.
  *
  * Two mechanisms:
- *   1. A static trim, applied by lowering the preamp target. The trim is
- *      preamp plus the larger of the sampled magnitude peak and the
- *      impulse-response l1 peak, plus a 0.1 dB margin. The l1 norm bounds
- *      every input whose sample peak is 1, which a magnitude grid does not.
- *   2. A sample peak guard after the EQ. It is a last-resort ceiling at
- *      0.999 with instant attack and a 50 ms release, one gain for every
- *      channel. Ordinary boosts should already be inside the trim.
+ *   1. A static trim, applied by lowering the preamp target. It is
+ *      max(0, the positive peak of the EQ magnitude response) plus a 0.1 dB
+ *      margin. The preamp is not folded into that peak, so raising the
+ *      preamp still raises the output. Cuts, whose response never exceeds
+ *      0 dB, do not add trim.
+ *   2. A sample peak guard after the EQ. It is the backstop for signals the
+ *      magnitude peak does not bound. It leaves samples that are already
+ *      inside full scale alone, and one gain is shared by every channel.
  */
 
 float estimateHeadroomAttenuationDb(

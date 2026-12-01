@@ -1,0 +1,166 @@
+#include "howl/dsp/graphic_eq.h"
+#include "howl/dsp/process_graph.h"
+#include "howl/engine.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <numbers>
+#include <vector>
+
+namespace {
+
+double cascadeDb(double rate, const std::array<float, howl::kEqBandCount>& gains, double hz) {
+    double magnitude = 1.0;
+    for (std::size_t band = 0; band < gains.size(); ++band) {
+        const auto filter = howl::GraphicEq::responseCoefficients(rate, band, gains[band]);
+        if (filter != howl::BiquadCoefficients{}) magnitude *= filter.magnitude(rate, hz);
+    }
+    return 20.0 * std::log10(std::max(magnitude, 1.0e-12));
+}
+
+double loudestHz(double rate, const std::array<float, howl::kEqBandCount>& gains) {
+    const double nyquist = rate * 0.5;
+    double best = -1.0e9;
+    double hzAt = 0.0;
+    for (int i = 0; i <= 4000; ++i) {
+        const double hz = nyquist * i / 4000.0;
+        const double level = cascadeDb(rate, gains, hz);
+        if (level > best) {
+            best = level;
+            hzAt = hz;
+        }
+    }
+    return hzAt;
+}
+
+float settledSineDb(howl::ProcessGraph& graph, double rate, double hz, float amplitude) {
+    float peak = 0.0f;
+    constexpr int kBlock = 256;
+    for (int block = 0; block < 60; ++block) {
+        std::vector<float> buf(kBlock * 2);
+        for (int i = 0; i < kBlock; ++i) {
+            const double t = (block * kBlock + i) / rate;
+            const float sample = amplitude * std::sin(2.0 * std::numbers::pi * hz * t);
+            buf[static_cast<std::size_t>(i * 2)] = buf[static_cast<std::size_t>(i * 2 + 1)] = sample;
+        }
+        graph.process(buf.data(), kBlock, 2);
+        if (block < 30) continue;
+        for (int i = 0; i < kBlock; ++i) {
+            peak = std::max(peak, std::abs(buf[static_cast<std::size_t>(i * 2)]));
+        }
+    }
+    return 20.0f * std::log10(std::max(peak / amplitude, 1.0e-12f));
+}
+
+}  // namespace
+
+TEST(EqHeadroomLevel, AllCutTrimIsZero) {
+    for (double rate : {44100.0, 48000.0}) {
+        howl::ProcessGraph graph;
+        graph.prepare(rate, 256, 2);
+        howl::DspSettings settings{};
+        settings.autoHeadroom = true;
+        settings.bandsDb.fill(-12.0f);
+        ASSERT_TRUE(graph.applyDspSettings(settings));
+        std::vector<float> buf(256 * 2, 0.0f);
+        graph.process(buf.data(), 256, 2);
+        const float trim = graph.headroomAttenuationDb();
+        std::cout << "EqHeadroomLevel.AllCutTrimIsZero rate=" << rate << " trimDb=" << trim << '\n';
+        EXPECT_NEAR(trim, 0.0f, 0.1f) << rate;
+    }
+}
+
+TEST(EqHeadroomLevel, AllBoostLosesUnderHalfDbAtTheResponsePeak) {
+    for (double rate : {44100.0, 48000.0}) {
+        std::array<float, howl::kEqBandCount> gains{};
+        gains.fill(12.0f);
+        const double hz = loudestHz(rate, gains);
+        const double analytic = cascadeDb(rate, gains, hz);
+        howl::ProcessGraph graph;
+        graph.prepare(rate, 256, 2);
+        howl::DspSettings settings{};
+        settings.autoHeadroom = true;
+        settings.bandsDb = gains;
+        ASSERT_TRUE(graph.applyDspSettings(settings));
+        const double rendered = settledSineDb(graph, rate, hz, 0.2f);
+        // A 0 dBFS sine at the response peak. Magnitude trim should leave it
+        // within 0.5 dB of full scale, not several dB down.
+        const double lossBelowFullScale = -rendered;
+        std::cout << "EqHeadroomLevel.AllBoostLosesUnderHalfDbAtTheResponsePeak rate=" << rate
+                  << " hz=" << hz << " analyticDb=" << analytic << " renderedDb=" << rendered
+                  << " lossBelowFullScaleDb=" << lossBelowFullScale
+                  << " trimDb=" << graph.headroomAttenuationDb() << '\n';
+        EXPECT_LT(lossBelowFullScale, 0.5) << rate;
+    }
+}
+
+TEST(EqHeadroomLevel, RaisingPreampRaisesOutput) {
+    constexpr double kRate = 48000.0;
+    std::array<float, howl::kEqBandCount> gains{};
+    gains.fill(12.0f);
+    const double hz = loudestHz(kRate, gains);
+    auto level = [&](float preamp) {
+        howl::ProcessGraph graph;
+        graph.prepare(kRate, 256, 2);
+        howl::DspSettings settings{};
+        settings.autoHeadroom = true;
+        settings.preampDb = preamp;
+        settings.bandsDb = gains;
+        EXPECT_TRUE(graph.applyDspSettings(settings));
+        return settledSineDb(graph, kRate, hz, 0.05f);
+    };
+    const double quiet = level(0.0f);
+    const double louder = level(6.0f);
+    const double step = louder - quiet;
+    std::cout << "EqHeadroomLevel.RaisingPreampRaisesOutput stepDb=" << step
+              << " at0=" << quiet << " at6=" << louder << '\n';
+    EXPECT_GT(step, 3.0);
+}
+
+TEST(EqHeadroomLevel, BassBoostStaysNearTheMagnitudeTrim) {
+    constexpr double kRate = 48000.0;
+    std::array<float, howl::kEqBandCount> gains{};
+    gains[0] = gains[1] = gains[2] = 12.0f;
+    howl::ProcessGraph graph;
+    graph.prepare(kRate, 256, 2);
+    howl::DspSettings settings{};
+    settings.autoHeadroom = true;
+    settings.bandsDb = gains;
+    ASSERT_TRUE(graph.applyDspSettings(settings));
+    const double rendered = settledSineDb(graph, kRate, 60.0, 0.2f);
+    std::cout << "EqHeadroomLevel.BassBoostStaysNearTheMagnitudeTrim vsDryDb=" << rendered
+              << " trimDb=" << graph.headroomAttenuationDb()
+              << " analytic60Db=" << cascadeDb(kRate, gains, 60.0) << '\n';
+    // Reported for QA. The low-band boost must not be pushed several dB under dry.
+    EXPECT_GT(rendered, -1.0);
+}
+
+TEST(EqHeadroomLevel, FlatEnabledEqMatchesBypass) {
+    auto engine = howl::Engine::create();
+    ASSERT_EQ(engine->preparePlaybackGraph(48000.0, 256, 2), howl::Status::Ok);
+    howl::EqState flat{};
+    flat.preampDb = 0.0f;
+    flat.bandsDb.fill(0.0f);
+    ASSERT_EQ(engine->applyEqState(flat), howl::Status::Ok);
+
+    float maxDiff = 0.0f;
+    for (int block = 0; block < 40; ++block) {
+        std::vector<float> buf(256 * 2);
+        for (int i = 0; i < 256; ++i) {
+            const float sample = std::sin(2.0f * std::numbers::pi_v<float> * (block * 256 + i) / 48.0f);
+            buf[static_cast<std::size_t>(i * 2)] = sample;
+            buf[static_cast<std::size_t>(i * 2 + 1)] = -0.5f * sample;
+        }
+        const auto dry = buf;
+        engine->processPlaybackBlock(buf.data(), 256);
+        for (std::size_t i = 0; i < buf.size(); ++i) {
+            ASSERT_TRUE(std::isfinite(buf[i]));
+            maxDiff = std::max(maxDiff, std::abs(buf[i] - dry[i]));
+        }
+    }
+    std::cout << "EqHeadroomLevel.FlatEnabledEqMatchesBypass maxDiff=" << maxDiff << '\n';
+    EXPECT_LE(maxDiff, 1.0e-6f);
+}

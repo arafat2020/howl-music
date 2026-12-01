@@ -26,6 +26,7 @@ add_executable(howl_native_tests
     test_graphic_eq.cpp
     test_eq_state.cpp
     test_eq_diagnosis.cpp
+    test_eq_headroom_level.cpp
     test_eq_repair.cpp
     test_analysis_snapshot.cpp
     test_gapless_handoff.cpp
