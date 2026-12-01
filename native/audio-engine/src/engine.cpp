@@ -232,15 +232,20 @@ Status Engine::previous() {
 }
 
 Status Engine::setPreampGainDb(float gainDb) noexcept {
-    return processGraph_.setTargetGainDb(gainDb) ? Status::Ok : Status::InvalidArgument;
+    // Playback opts into the trim. A +12 dB preamp on a full-scale file clips without it.
+    return processGraph_.setTargetGainDb(gainDb, true) ? Status::Ok : Status::InvalidArgument;
 }
 
 Status Engine::setEqBandGainDb(int32_t band, float gainDb) noexcept {
-    return processGraph_.setEqBandGainDb(band, gainDb) ? Status::Ok : Status::InvalidArgument;
+    return processGraph_.setEqBandGainDb(band, gainDb, true) ? Status::Ok : Status::InvalidArgument;
 }
 
 Status Engine::applyEqState(const EqState& state) noexcept {
-    return processGraph_.applyEqState(state) ? Status::Ok : Status::InvalidArgument;
+    // EqState has no headroom flag. The screen publishes through this entry,
+    // so the trim has to be on here or boosted bands leave the stream above full scale.
+    DspSettings settings{state};
+    settings.autoHeadroom = true;
+    return processGraph_.applyDspSettings(settings) ? Status::Ok : Status::InvalidArgument;
 }
 
 void Engine::resetEqToFlat() noexcept {

@@ -10,7 +10,8 @@ public:
     void setTargetGainDb(float gainDb) noexcept;
     void prepare(double sampleRate) noexcept;
     void reset() noexcept;
-    void process(float* samples, int32_t frames, int32_t channels) noexcept;
+    // Samples stay double so later EQ stages are not quantized between bands.
+    void process(double* samples, int32_t frames, int32_t channels) noexcept;
 
 private:
     float targetDb_ = 0.0f;

@@ -31,11 +31,17 @@ public:
     /** Clear smoothed state; safe on control thread. */
     void reset();
 
-    /** Thread-safe target update. Finite dB values clamp to [-24, +12]. */
-    bool setTargetGainDb(float gainDb) noexcept;
+    /**
+     * Thread-safe target update. Finite dB values clamp to [-24, +12].
+     * enableAutoHeadroom turns the trim on without clearing the other bands.
+     */
+    bool setTargetGainDb(float gainDb, bool enableAutoHeadroom = false) noexcept;
 
-    /** Thread-safe update. Band order matches GraphicEq::kBandCentersHz. */
-    bool setEqBandGainDb(int32_t band, float gainDb) noexcept;
+    /**
+     * Thread-safe update. Band order matches GraphicEq::kBandCentersHz.
+     * enableAutoHeadroom turns the trim on without clearing the other bands.
+     */
+    bool setEqBandGainDb(int32_t band, float gainDb, bool enableAutoHeadroom = false) noexcept;
 
     /** Validate and publish all targets together. Invalid states leave all targets intact. */
     bool applyEqState(const EqState& state) noexcept;
@@ -57,8 +63,13 @@ public:
     /**
      * In-place process interleaved Float32 (L R L R …).
      * Identity when bypassed or when all gain settings are flat.
+     *
+     * channelCount < 0 uses the count from prepare(). Any other count that
+     * does not match prepare() is rejected and the buffer is left unchanged.
+     * Blocks larger than the prepared maximum are processed in prepared-sized
+     * pieces. A length more than 32 prepared blocks is rejected.
      */
-    void process(float* interleaved, int32_t frames);
+    void process(float* interleaved, int32_t frames, int32_t channelCount = -1);
 
     /** Non-RT: which backend compiled in. */
     static const char* backendName();

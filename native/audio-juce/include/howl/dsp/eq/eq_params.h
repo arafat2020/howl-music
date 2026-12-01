@@ -30,9 +30,9 @@ struct EqState {
  */
 struct EqParams : EqState {
     EqMode mode = EqMode::Graphic;
-    // QA-FINDING: default false, and the Android/JNI API never sets it true.
-    // Positive band or preamp gain therefore leaves the float stream above
-    // 0 dBFS. A full-scale sink hard-clips that, which is the distortion.
+    // Opt-in. False keeps the untrimmed graph the diagnosis lock measures.
+    // Engine::applyEqState and the engine preamp/band setters set it true,
+    // which is the path the Android screen plays.
     bool autoHeadroom = false;
     std::array<ParametricBand, kEqBandCount> parametricBands{};
     unsigned parametricBandCount = 0;

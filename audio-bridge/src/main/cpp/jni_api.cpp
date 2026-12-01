@@ -230,8 +230,8 @@ Java_com_howl_music_bridge_HowlEngine_nativeApplyEqState(
     if (env->ExceptionCheck()) {
         return static_cast<jint>(howl::Status::InvalidArgument);
     }
-    // QA-FINDING: this publishes a graphic EqState only. DspSettings::autoHeadroom
-    // stays at its default (false), so playback has no trim and no peak guard.
+    // Graphic snapshot only. Engine::applyEqState turns auto-headroom on,
+    // because this entry has no separate headroom argument.
     return callNative(env, [&] {
         return howl_engine_apply_eq_state(
             reinterpret_cast<HowlEngineHandle*>(handle), preampDb, gains, kBandCount);

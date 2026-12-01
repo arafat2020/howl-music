@@ -76,7 +76,9 @@ struct AudioOutput::Impl : public oboe::AudioStreamDataCallback,
             // Graph after pop: process only frames that contain audio.
             auto* activeGraph = graph.load(std::memory_order_acquire);
             if (activeGraph != nullptr && got > 0) {
-                activeGraph->process(out, got);
+                // Pass the stream channel count. A graph prepared for a
+                // different count leaves this buffer unchanged.
+                activeGraph->process(out, got, channels);
             }
             if (analyze) meter.publish(out, sampleCount);
             return oboe::DataCallbackResult::Continue;

@@ -75,7 +75,7 @@ class HowlEngine private constructor(
 
     /**
      * Apply preamp and all ten graphic EQ bands in one update.
-     * QA-FINDING: there is no auto-headroom flag on this path, so boosts leave the graph above full scale.
+     * The engine enables auto-headroom for this snapshot so boosts stay inside full scale.
      */
     fun applyEqState(state: EqState): Int =
         nativeApplyEqState(requireHandle(), state.preampDb, state.bandsDb)

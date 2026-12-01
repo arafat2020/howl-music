@@ -10,17 +10,17 @@ namespace howl {
 /**
  * GAIN STAGING / HEADROOM.
  *
- * This is the only stage that tries to keep boosted EQ inside full scale.
- * It is off unless EqParams::autoHeadroom is true. The shipping control API
- * does not turn it on. See the QA-FINDING on EqParams::autoHeadroom.
+ * Off unless EqParams::autoHeadroom is true. Engine playback opts in.
+ * A ProcessGraph caller that leaves the flag false still runs untrimmed.
  *
- * Two different mechanisms live here, and they are not the same knob:
- *   1. A static trim, applied by lowering the preamp target. It is
- *      preamp + estimated magnitude peak + a 0.1 dB margin, or 0 if that
- *      boost is not positive.
- *   2. A sample peak guard after the EQ. Instant attack at 0.999, 50 ms
- *      release, one gain for every channel. This is a limiter. It distorts
- *      when the static trim is not enough.
+ * Two mechanisms:
+ *   1. A static trim, applied by lowering the preamp target. The trim is
+ *      preamp plus the larger of the sampled magnitude peak and the
+ *      impulse-response l1 peak, plus a 0.1 dB margin. The l1 norm bounds
+ *      every input whose sample peak is 1, which a magnitude grid does not.
+ *   2. A sample peak guard after the EQ. It is a last-resort ceiling at
+ *      0.999 with instant attack and a 50 ms release, one gain for every
+ *      channel. Ordinary boosts should already be inside the trim.
  */
 
 float estimateHeadroomAttenuationDb(
