@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <numbers>
@@ -163,4 +164,43 @@ TEST(EqHeadroomLevel, FlatEnabledEqMatchesBypass) {
     }
     std::cout << "EqHeadroomLevel.FlatEnabledEqMatchesBypass maxDiff=" << maxDiff << '\n';
     EXPECT_LE(maxDiff, 1.0e-6f);
+}
+
+TEST(EqHeadroomLevel, LimiterBlockCpuP99) {
+    constexpr double kRate = 48000.0;
+    constexpr int kBlock = 512;
+    howl::ProcessGraph graph;
+    graph.prepare(kRate, kBlock, 2);
+    howl::DspSettings settings{};
+    settings.autoHeadroom = true;
+    settings.preampDb = 12.0f;
+    settings.bandsDb.fill(12.0f);
+    ASSERT_TRUE(graph.applyDspSettings(settings));
+    std::vector<float> dry(kBlock * 2);
+    for (int i = 0; i < kBlock; ++i) {
+        const float sample = std::sin(2.0f * std::numbers::pi_v<float> * i / 48.0f);
+        dry[static_cast<std::size_t>(i * 2)] = dry[static_cast<std::size_t>(i * 2 + 1)] = sample;
+    }
+    std::vector<float> buf(dry.size());
+    for (int i = 0; i < 40; ++i) {
+        buf = dry;
+        graph.process(buf.data(), kBlock, 2);
+    }
+    constexpr int kIters = 400;
+    std::vector<double> micros;
+    micros.reserve(kIters);
+    for (int i = 0; i < kIters; ++i) {
+        buf = dry;
+        const auto start = std::chrono::steady_clock::now();
+        graph.process(buf.data(), kBlock, 2);
+        const auto stop = std::chrono::steady_clock::now();
+        micros.push_back(std::chrono::duration<double, std::micro>(stop - start).count());
+    }
+    std::sort(micros.begin(), micros.end());
+    const double p99 = micros[static_cast<std::size_t>(kIters * 99 / 100)];
+    const double lookaheadMs = 1000.0 * graph.limiterLatencyFrames() / kRate;
+    std::cout << "EqHeadroomLevel.LimiterBlockCpuP99 p99Us=" << p99
+              << " lookaheadFrames=" << graph.limiterLatencyFrames()
+              << " lookaheadMs=" << lookaheadMs << '\n';
+    EXPECT_LT(p99, 100.0);
 }

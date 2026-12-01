@@ -124,17 +124,11 @@ struct ProcessGraph::Impl {
     int attenuationHold = 0;
     int rampFrames = 1;
     bool protectPeaks = false;
-    float peakGain = 1.0f;
-    float peakRelease = 0.0f;
-    float minimumLimiterGain = 1.0f;
-    std::uint64_t limiterSamples = 0;
-    std::uint64_t limiterSamplesUnder1Db = 0;
+    TruePeakLimiter limiter;
     std::vector<double> workspace;
 
     void protectSamplePeaks(float* samples, int32_t frames) noexcept {
-        applySamplePeakGuard(
-            samples, frames, channelCount, protectPeaks, peakGain, peakRelease,
-            minimumLimiterGain, limiterSamples, limiterSamplesUnder1Db);
+        limiter.process(samples, frames, channelCount, protectPeaks);
     }
 
     void processBlock(float* interleaved, int32_t frames) noexcept {
@@ -196,7 +190,7 @@ struct ProcessGraph::Impl {
         eq.setBandGainsDb(state.settings.mode == EqMode::Graphic
             ? state.settings.bandsDb : std::array<float, kEqBandCount>{});
         parametric.setTarget(state.filters);
-        if (protectPeaks != state.settings.autoHeadroom) peakGain = 1.0f;
+        if (protectPeaks && !state.settings.autoHeadroom) limiter.reset();
         protectPeaks = state.settings.autoHeadroom;
         attenuationDb.store(requested, std::memory_order_relaxed);
     }
@@ -239,9 +233,7 @@ void ProcessGraph::prepare(double sampleRate, int32_t maxBlockSize, int32_t chan
     impl_->maxBlockSize = maxBlockSize;
     impl_->channelCount = channelCount;
     impl_->workspace.assign(static_cast<std::size_t>(maxBlockSize) * static_cast<std::size_t>(channelCount), 0.0);
-    impl_->peakRelease = static_cast<float>(
-        -std::expm1(-1.0 / (EqParams::kLimiterReleaseSeconds * sampleRate)));
-    impl_->peakGain = 1.0f;
+    impl_->limiter.prepare(sampleRate, maxBlockSize, channelCount);
 
     impl_->rampFrames = eqRampFrames(sampleRate);
     impl_->consume();
@@ -266,7 +258,7 @@ void ProcessGraph::reset() {
     impl_->gain.reset();
     impl_->eq.reset();
     impl_->parametric.reset();
-    impl_->peakGain = 1.0f;
+    impl_->limiter.reset();
 }
 
 bool ProcessGraph::setTargetGainDb(float gainDb, bool enableAutoHeadroom) noexcept {
@@ -353,16 +345,17 @@ int32_t ProcessGraph::channelCount() const {
     return impl_ != nullptr ? impl_->channelCount : 0;
 }
 
-void ProcessGraph::resetLimiterObservation() noexcept {
-    if (impl_ == nullptr) return;
-    impl_->minimumLimiterGain = 1.0f;
-    impl_->limiterSamples = 0;
-    impl_->limiterSamplesUnder1Db = 0;
+int32_t ProcessGraph::limiterLatencyFrames() const noexcept {
+    return impl_ != nullptr ? impl_->limiter.latencyFrames() : 0;
 }
 
-ProcessGraph::LimiterObservation ProcessGraph::limiterObservation() const noexcept {
-    if (impl_ == nullptr) return {};
-    return {impl_->minimumLimiterGain, impl_->limiterSamples, impl_->limiterSamplesUnder1Db};
+float ProcessGraph::limiterGain() const noexcept {
+    return impl_ != nullptr ? impl_->limiter.gain() : 1.0f;
+}
+
+float ProcessGraph::truePeakCeiling() const noexcept {
+    return impl_ != nullptr && impl_->limiter.prepared() ? impl_->limiter.ceiling()
+                                                         : truePeakCeilingLinear();
 }
 
 void ProcessGraph::process(float* interleaved, int32_t frames) {

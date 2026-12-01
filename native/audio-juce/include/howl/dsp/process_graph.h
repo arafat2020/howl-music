@@ -54,20 +54,12 @@ public:
     /** Attenuation requested by the last settings snapshot consumed by the graph. */
     float headroomAttenuationDb() const noexcept;
 
-    /**
-     * Sample-peak guard observation since the last reset.
-     * minimumGain is the smallest gain the guard applied. 1 means it did not reduce.
-     * samplesUnder1Db counts frames whose reduction was strictly under 1 dB.
-     * Read after process() returns; the audio thread is the writer.
-     */
-    struct LimiterObservation {
-        float minimumGain = 1.0f;
-        std::uint64_t samples = 0;
-        std::uint64_t samplesUnder1Db = 0;
-    };
-
-    void resetLimiterObservation() noexcept;
-    LimiterObservation limiterObservation() const noexcept;
+    /** Lookahead of the true-peak limiter, in frames. Zero until prepare(). */
+    int32_t limiterLatencyFrames() const noexcept;
+    /** Current linked limiter gain. 1 means it is not reducing. */
+    float limiterGain() const noexcept;
+    /** Working true-peak ceiling, slightly under -0.1 dBTP. */
+    float truePeakCeiling() const noexcept;
 
     bool isPrepared() const;
 

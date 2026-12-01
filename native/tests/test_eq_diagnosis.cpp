@@ -1,6 +1,7 @@
 #include "howl/dsp/playback_process.h"
 #include "howl/dsp/process_graph.h"
 #include "howl/engine.h"
+#include "limit_checks.h"
 
 #include <gtest/gtest.h>
 
@@ -101,34 +102,69 @@ TEST(EqDiagnosis, Optout_AutoHeadroomFalse_ExceedsFullScale) {
     }
 }
 
-// With the optional trim on, the same steady sine fits. The limiter is a separate path.
+// Preamp is included, so the limiter is allowed to work. Ruling 2, plus THD.
 TEST(EqDiagnosis, AutoHeadroomHoldsTheSteadySine) {
+    constexpr double kRate = 48000.0;
     howl::ProcessGraph graph;
-    graph.prepare(48000.0, 512, 2);
+    graph.prepare(kRate, 512, 2);
     howl::DspSettings settings{};
     settings.autoHeadroom = true;
     settings.preampDb = 12.0f;
     settings.bandsDb.fill(12.0f);
     ASSERT_TRUE(graph.applyDspSettings(settings));
-    float peak = 0.0f;
+    howl::TruePeakLimiter meter;
+    meter.prepare(kRate, 512, 2);
+    howl::test::LimitStats stats;
     for (int block = 0; block < 40; ++block) {
         std::vector<float> buf(512 * 2);
         for (int i = 0; i < 512; ++i) {
-            const float s = std::sin(2.0 * std::numbers::pi * (block * 512 + i) * 500.0 / 48000.0);
+            const float s = std::sin(2.0 * std::numbers::pi * (block * 512 + i) * 500.0 / kRate);
             buf[static_cast<std::size_t>(i * 2)] = buf[static_cast<std::size_t>(i * 2 + 1)] = s;
         }
         graph.process(buf.data(), 512, 2);
-        if (block < 20) continue;
-        for (float s : buf) peak = std::max(peak, std::abs(s));
+        howl::test::accumulateLimitStats(stats, meter, buf.data(), 512, 2, graph.truePeakCeiling());
     }
-    EXPECT_LT(peak, 1.0f);
-    EXPECT_GT(graph.headroomAttenuationDb(), 30.0f);
+    howl::ProcessGraph tone;
+    tone.prepare(kRate, 512, 2);
+    ASSERT_TRUE(tone.applyDspSettings(settings));
+    constexpr int kMeasure = 48 * 80;
+    std::vector<float> measured;
+    measured.reserve(static_cast<std::size_t>(kMeasure));
+    int rendered = 0;
+    while (static_cast<int>(measured.size()) < kMeasure) {
+        std::vector<float> buf(512 * 2);
+        for (int i = 0; i < 512; ++i) {
+            const double t = static_cast<double>(rendered++) / kRate;
+            const float sample = std::sin(2.0 * std::numbers::pi * 1000.0 * t);
+            buf[static_cast<std::size_t>(i * 2)] = buf[static_cast<std::size_t>(i * 2 + 1)] = sample;
+        }
+        tone.process(buf.data(), 512, 2);
+        if (rendered <= static_cast<int>(kRate)) continue;
+        for (int i = 0; i < 512 && static_cast<int>(measured.size()) < kMeasure; ++i) {
+            measured.push_back(buf[static_cast<std::size_t>(i * 2)]);
+        }
+    }
+    double harmonic = 0.0;
+    for (int k = 2; k <= 8; ++k) harmonic += howl::test::correlationPower(measured, 1000.0 * k, kRate);
+    const double fundamental = howl::test::correlationPower(measured, 1000.0, kRate);
+    const double thd = std::sqrt(harmonic / fundamental);
+    const double imd = howl::test::smpteImdPercent(settings, kRate);
+    std::cout << "EqDiagnosis.AutoHeadroomHoldsTheSteadySine samplePeak=" << stats.samplePeak
+              << " truePeak=" << stats.truePeak << " flatRun=" << stats.flatRun
+              << " imdPercent=" << imd << " thd=" << thd << '\n';
+    EXPECT_EQ(stats.aboveFullScale, 0);
+    EXPECT_EQ(stats.nonfinite, 0);
+    EXPECT_LE(stats.truePeak, 1.0f);
+    EXPECT_LT(stats.flatRun, 3);
+    EXPECT_LT(imd, 1.0);
+    EXPECT_LT(thd, 0.01);
 }
 
-// Settled mixed signal stays under 0.70 and the sample guard does not reduce gain.
+// The limiter may engage on this mixed signal. It must not clip or flat-top.
 TEST(EqDiagnosis, HeadroomKeepsMixedSignalBelowCeiling) {
+    constexpr double kRate = 44100.0;
     howl::ProcessGraph graph;
-    graph.prepare(44100.0, 256, 2);
+    graph.prepare(kRate, 256, 2);
     howl::DspSettings settings{};
     settings.mode = howl::EqMode::Parametric;
     settings.autoHeadroom = true;
@@ -138,14 +174,14 @@ TEST(EqDiagnosis, HeadroomKeepsMixedSignalBelowCeiling) {
     settings.parametricBands[1] = {howl::ParametricFilterType::Peak, 1300, -8, 2};
     settings.parametricBands[2] = {howl::ParametricFilterType::HighShelf, 1600, 10, 1};
     ASSERT_TRUE(graph.applyDspSettings(settings));
-
-    float peak = 0.0f;
+    howl::TruePeakLimiter meter;
+    meter.prepare(kRate, 256, 2);
+    howl::test::LimitStats stats;
     for (int block = 0; block < 400; ++block) {
-        if (block == 80) graph.resetLimiterObservation();
         std::vector<float> buf(256 * 2);
         for (int frame = 0; frame < 256; ++frame) {
             const int offset = block * 256 + frame;
-            const double t = 2.0 * std::numbers::pi * offset / 44100.0;
+            const double t = 2.0 * std::numbers::pi * offset / kRate;
             const float sample = offset % 997 == 0 ? 0.99f
                 : static_cast<float>(0.49 * (std::sin(500.0 * t) + std::sin(1300.0 * t)));
             buf[static_cast<std::size_t>(2 * frame)] = sample;
@@ -153,18 +189,17 @@ TEST(EqDiagnosis, HeadroomKeepsMixedSignalBelowCeiling) {
         }
         graph.process(buf.data(), 256, 2);
         if (block < 80) continue;
-        for (int frame = 0; frame < 256; ++frame) {
-            const float sample = buf[static_cast<std::size_t>(2 * frame)];
-            ASSERT_TRUE(std::isfinite(sample));
-            peak = std::max(peak, std::abs(sample));
-        }
+        howl::test::accumulateLimitStats(stats, meter, buf.data(), 256, 2, graph.truePeakCeiling());
     }
-    const auto observation = graph.limiterObservation();
-    std::cout << "EqDiagnosis.HeadroomKeepsMixedSignalBelowCeiling peak=" << peak
-              << " minimumLimiterGain=" << observation.minimumGain << '\n';
-    EXPECT_LE(peak, 0.70f);
-    EXPECT_GT(observation.samples, 0u);
-    EXPECT_EQ(observation.minimumGain, 1.0f);
+    const double imd = howl::test::smpteImdPercent(settings, kRate);
+    std::cout << "EqDiagnosis.HeadroomKeepsMixedSignalBelowCeiling samplePeak=" << stats.samplePeak
+              << " truePeak=" << stats.truePeak << " flatRun=" << stats.flatRun
+              << " imdPercent=" << imd << '\n';
+    EXPECT_EQ(stats.aboveFullScale, 0);
+    EXPECT_EQ(stats.nonfinite, 0);
+    EXPECT_LE(stats.truePeak, 1.0f);
+    EXPECT_LT(stats.flatRun, 3);
+    EXPECT_LT(imd, 1.0);
 }
 
 // Legacy 2-arg process() assumes the channel count from prepare(). A stereo

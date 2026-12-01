@@ -654,6 +654,7 @@ EngineDiagnostics Engine::diagnostics() const {
         out.source = worker_->playback(consumed).track.format;
     }
 #endif
+    out.limiter_latency_frames = processGraph_.limiterLatencyFrames();
     return out;
 }
 
@@ -1199,7 +1200,8 @@ int32_t howl_engine_get_output_diagnostics(HowlEngineHandle* engine, HowlOutputD
              snap.callback_count, snap.underrun_count, snap.error_count},
             static_cast<int32_t>(snap.source.codec), snap.source.sampleRate, snap.source.channelCount,
             snap.source.bitsPerSample, static_cast<int32_t>(snap.source.sampleType),
-            snap.hardware_rate, snap.device_id, snap.platform_xruns};
+            snap.hardware_rate, snap.device_id, snap.platform_xruns, snap.limiter_latency_frames,
+            snap.output_latency_ms};
     return static_cast<int32_t>(howl::Status::Ok);
 }
 

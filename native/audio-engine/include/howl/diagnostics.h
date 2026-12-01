@@ -25,6 +25,10 @@ struct EngineDiagnostics {
     int32_t hardware_rate{0};
     int32_t device_id{0};
     int64_t platform_xruns{-1};
+    // Lookahead the limiter is prepared to use. Zero until the graph is prepared.
+    int32_t limiter_latency_frames{0};
+    // Oboe output latency in milliseconds, or -1 when the stream has not reported one.
+    int32_t output_latency_ms{-1};
 };
 
 }  // namespace howl

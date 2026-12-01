@@ -416,7 +416,7 @@ Java_com_howl_music_bridge_HowlEngine_nativeGetDiagnostics(
         return static_cast<jint>(howl::Status::NullHandle);
     }
     const jsize len = env->GetArrayLength(out);
-    if (len < 15) {
+    if (len < 17) {
         return static_cast<jint>(howl::Status::InvalidState);
     }
 
@@ -430,8 +430,8 @@ Java_com_howl_music_bridge_HowlEngine_nativeGetDiagnostics(
                       stream.frames_per_callback, stream.callback_count, stream.underrun_count,
                       stream.error_count, snap.source_codec, snap.source_rate, snap.source_channels,
                       snap.source_bits, snap.source_sample_type, snap.hardware_rate, snap.device_id,
-                      snap.platform_xruns};
-    env->SetLongArrayRegion(out, 0, 15, buf);
+                      snap.platform_xruns, snap.limiter_latency_frames, snap.output_latency_ms};
+    env->SetLongArrayRegion(out, 0, 17, buf);
     return code;
 }
 

@@ -1,4 +1,5 @@
 #include "howl/engine.h"
+#include "limit_checks.h"
 
 #include <gtest/gtest.h>
 
@@ -242,6 +243,11 @@ TEST(EqState, AutomaticHeadroomAccountsForCombinedBoostAndPreamp) {
             settings.parametricBands[0] = {howl::ParametricFilterType::Peak, 500, 12, 2};
             settings.parametricBands[1] = {howl::ParametricFilterType::Peak, 500, 12, 3};
             ASSERT_TRUE(graph.applyDspSettings(settings));
+            const double eqPeakDb = howl::test::eqMagnitudePeakDb(settings, rate);
+            howl::TruePeakLimiter meter;
+            meter.prepare(rate, kFrames, 2);
+            float truePeak = 0.0f;
+            int above = 0;
             for (int block = 0; block < 120; ++block) {
                 Block samples;
                 for (int i = 0; i < kFrames; ++i) {
@@ -255,12 +261,19 @@ TEST(EqState, AutomaticHeadroomAccountsForCombinedBoostAndPreamp) {
                     graph.process(samples.data(), kFrames, 2);
                 }
                 EXPECT_EQ(allocations, 0u);
-                if (block >= 50) {
-                    EXPECT_TRUE(std::all_of(samples.begin(), samples.end(),
-                                           [](float value) { return std::abs(value) <= 1.0f; }));
+                truePeak = std::max(truePeak, meter.scanTruePeak(samples.data(), kFrames));
+                for (float sample : samples) {
+                    if (std::abs(sample) > 1.0f) ++above;
                 }
             }
-            EXPECT_GT(graph.headroomAttenuationDb(), 30);
+            const double trim = graph.headroomAttenuationDb();
+            std::cout << "EqState.AutomaticHeadroomAccountsForCombinedBoostAndPreamp mode="
+                      << (mode == howl::EqMode::Graphic ? "graphic" : "parametric")
+                      << " rate=" << rate << " trimDb=" << trim << " eqPeakDb=" << eqPeakDb
+                      << " truePeak=" << truePeak << " aboveFullScale=" << above << '\n';
+            EXPECT_NEAR(trim, std::max(0.0, eqPeakDb), 0.1) << rate;
+            EXPECT_EQ(above, 0) << rate;
+            EXPECT_LE(truePeak, 1.0f) << rate;
         }
     }
 }
@@ -278,8 +291,13 @@ TEST(EqState, AutoHeadroomCapsMixedSignalPeaksDuringRapidEdits) {
         settings.parametricBands[1] = {howl::ParametricFilterType::Peak, 1300, -8, 2};
         settings.parametricBands[2] = {howl::ParametricFilterType::HighShelf, 1600, 10, 1};
         ASSERT_TRUE(graph.applyDspSettings(settings));
-        graph.resetLimiterObservation();
-        float editPeak = 0.0f;
+        howl::TruePeakLimiter meter;
+        meter.prepare(rate, kFrames, 2);
+        howl::test::LimitStats stats;
+        float previous = 0.0f;
+        bool havePrevious = false;
+        float steadyDelta = 0.0f;
+        float editDelta = 0.0f;
         for (int block = 0; block < 4200; ++block) {
             if (block >= 2100 && block % 2 == 0) {
                 settings.parametricBands[2].gainDb = block % 4 == 0 ? 10 : -4;
@@ -300,21 +318,31 @@ TEST(EqState, AutoHeadroomCapsMixedSignalPeaksDuringRapidEdits) {
                 graph.process(input.data(), kFrames, 2);
             }
             ASSERT_EQ(allocations, 0u);
+            howl::test::accumulateLimitStats(stats, meter, input.data(), kFrames, 2, graph.truePeakCeiling());
             for (int frame = 0; frame < kFrames; ++frame) {
                 ASSERT_TRUE(std::isfinite(input[2 * frame]));
                 ASSERT_FLOAT_EQ(input[2 * frame] * -0.5f, input[2 * frame + 1]);
-                if (block >= 2100) editPeak = std::max(editPeak, std::abs(input[2 * frame]));
+                if (havePrevious) {
+                    const float delta = std::abs(input[2 * frame] - previous);
+                    if (block >= 200 && block < 2100) steadyDelta = std::max(steadyDelta, delta);
+                    if (block >= 2100) editDelta = std::max(editDelta, delta);
+                }
+                previous = input[2 * frame];
+                havePrevious = true;
             }
         }
-        const auto observation = graph.limiterObservation();
-        const double under1DbPercent = observation.samples == 0
-            ? 0.0
-            : 100.0 * static_cast<double>(observation.samplesUnder1Db) /
-                  static_cast<double>(observation.samples);
+        const double imd = howl::test::smpteImdPercent(settings, rate);
+        const double deltaRatio = steadyDelta > 0.0f ? editDelta / steadyDelta : 0.0;
         std::cout << "EqState.AutoHeadroomCapsMixedSignalPeaksDuringRapidEdits rate=" << rate
-                  << " rapidEditPeak=" << editPeak
-                  << " limiterUnder1DbPercent=" << under1DbPercent << '\n';
-        EXPECT_LE(editPeak, 0.90f) << rate;
-        EXPECT_GT(under1DbPercent, 99.0) << rate;
+                  << " samplePeak=" << stats.samplePeak << " truePeak=" << stats.truePeak
+                  << " flatRun=" << stats.flatRun << " imdPercent=" << imd
+                  << " deltaRatio=" << deltaRatio << '\n';
+        EXPECT_EQ(stats.aboveFullScale, 0) << rate;
+        EXPECT_EQ(stats.nonfinite, 0) << rate;
+        EXPECT_LE(stats.truePeak, 1.0f) << rate;
+        EXPECT_LT(stats.flatRun, 3) << rate;
+        EXPECT_LT(imd, 1.0) << rate;
+        EXPECT_GT(steadyDelta, 0.0f) << rate;
+        EXPECT_LT(editDelta, 2.0f * steadyDelta) << rate;
     }
 }

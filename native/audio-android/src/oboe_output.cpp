@@ -8,6 +8,7 @@
 #include <oboe/Oboe.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
@@ -262,6 +263,8 @@ void AudioOutput::copyDiagnostics(EngineDiagnostics& out) const {
                 out.underrun_count = out.platform_xruns;
             }
         }
+        const auto latency = impl_->stream->calculateLatencyMillis();
+        if (latency) out.output_latency_ms = static_cast<int32_t>(std::lround(latency.value()));
     }
 }
 

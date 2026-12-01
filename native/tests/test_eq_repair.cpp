@@ -1,4 +1,5 @@
 #include "howl/dsp/process_graph.h"
+#include "limit_checks.h"
 
 #include <gtest/gtest.h>
 
@@ -36,21 +37,38 @@ TEST(EqRepair, HeadroomBoundsStackedFullScaleImpulse) {
         block[0] = block[1] = 1.0f;
         graph.process(block.data(), 512, 2);
         float peak = peakOf(block);
-        for (int i = 0; i < 30; ++i) {
+        int nonfinite = 0;
+        for (float sample : block) {
+            if (!std::isfinite(sample)) ++nonfinite;
+        }
+        const int allowed = static_cast<int>(
+            (howl::EqParams::kLimiterReleaseSeconds + howl::EqParams::kLimiterLookaheadSeconds) * rate);
+        int elapsed = 0;
+        int recoveredAt = graph.limiterGain() == 1.0f ? 0 : -1;
+        while (elapsed < allowed + 4096 && recoveredAt < 0) {
             std::fill(block.begin(), block.end(), 0.0f);
             graph.process(block.data(), 512, 2);
-            peak = std::max(peak, peakOf(block));
+            elapsed += 512;
+            for (float sample : block) {
+                if (!std::isfinite(sample)) ++nonfinite;
+                peak = std::max(peak, std::abs(sample));
+            }
+            if (graph.limiterGain() == 1.0f) recoveredAt = elapsed;
         }
-        EXPECT_TRUE(std::isfinite(peak)) << rate;
-        EXPECT_GT(graph.headroomAttenuationDb(), 30.0f) << rate;
+        const double recoveryMs = recoveredAt < 0 ? -1.0 : 1000.0 * recoveredAt / rate;
+        std::cout << "EqRepair.HeadroomBoundsStackedFullScaleImpulse rate=" << rate
+                  << " samplePeak=" << peak << " nonfinite=" << nonfinite
+                  << " recoveryMs=" << recoveryMs << " allowedSamples=" << allowed
+                  << " gain=" << graph.limiterGain() << '\n';
         EXPECT_LE(peak, 1.0f) << rate;
-        EXPECT_LT(peak, howl::EqParams::kLimiterCeiling) << rate;
+        EXPECT_EQ(nonfinite, 0) << rate;
+        EXPECT_GE(recoveredAt, 0) << rate;
+        EXPECT_LE(recoveredAt, allowed) << rate;
     }
 }
 
-// The mixed fixture used to sit on the limiter ceiling. The trim has to
-// hold it, so the safety limiter is not what sets the peak.
-TEST(EqRepair, HeadroomBoundsTheMixedSignalWithoutTheLimiter) {
+// The limiter may engage. It must not clip, flat-top, or throw the tone pair.
+TEST(EqRepair, HeadroomBoundsTheMixedSignalWithTheLimiter) {
     howl::ProcessGraph graph;
     graph.prepare(44100.0, 256, 2);
     howl::DspSettings settings{};
@@ -63,7 +81,9 @@ TEST(EqRepair, HeadroomBoundsTheMixedSignalWithoutTheLimiter) {
     settings.parametricBands[2] = {howl::ParametricFilterType::HighShelf, 1600, 10, 1};
     ASSERT_TRUE(graph.applyDspSettings(settings));
 
-    float peak = 0.0f;
+    howl::TruePeakLimiter meter;
+    meter.prepare(44100.0, 256, 2);
+    howl::test::LimitStats stats;
     for (int block = 0; block < 200; ++block) {
         std::vector<float> buf(256 * 2);
         for (int frame = 0; frame < 256; ++frame) {
@@ -76,11 +96,17 @@ TEST(EqRepair, HeadroomBoundsTheMixedSignalWithoutTheLimiter) {
         }
         graph.process(buf.data(), 256, 2);
         if (block < 80) continue;
-        peak = std::max(peak, peakOf(buf));
-        for (float sample : buf) ASSERT_TRUE(std::isfinite(sample));
+        howl::test::accumulateLimitStats(stats, meter, buf.data(), 256, 2, graph.truePeakCeiling());
     }
-    EXPECT_GT(peak, 0.1f);
-    EXPECT_LT(peak, howl::EqParams::kLimiterCeiling);
+    const double imd = howl::test::smpteImdPercent(settings, 44100.0);
+    std::cout << "EqRepair.HeadroomBoundsTheMixedSignalWithTheLimiter samplePeak=" << stats.samplePeak
+              << " truePeak=" << stats.truePeak << " flatRun=" << stats.flatRun
+              << " imdPercent=" << imd << '\n';
+    EXPECT_EQ(stats.aboveFullScale, 0);
+    EXPECT_EQ(stats.nonfinite, 0);
+    EXPECT_LE(stats.truePeak, 1.0f);
+    EXPECT_LT(stats.flatRun, 3);
+    EXPECT_LT(imd, 1.0);
 }
 
 // Coefficient blends of two stable shelves can ring far above either endpoint.
