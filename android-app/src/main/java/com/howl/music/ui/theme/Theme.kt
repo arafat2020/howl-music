@@ -1,5 +1,8 @@
 package com.howl.music.ui.theme
 
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -14,6 +17,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.howl.music.data.prefs.observeSystemMotion
@@ -44,16 +49,48 @@ fun HowlTheme(
                 color = MaterialTheme.colorScheme.background,
                 contentColor = MaterialTheme.colorScheme.onBackground,
             ) {
-                val backdrop = if (dark) Modifier.drawWithCache {
-                    val wash = Brush.radialGradient(
-                        colors = listOf(Color(0xFF2D253C), Color(0x002D253C)),
-                        center = Offset(size.width * 0.24f, size.height * 0.10f),
-                        radius = maxOf(size.width, size.height * 0.62f),
-                    )
-                    onDrawBehind { drawRect(wash) }
-                } else Modifier
-                Box(Modifier.fillMaxSize().then(backdrop).safeDrawingPadding()) { content() }
+                Box(Modifier.fillMaxSize()) {
+                    if (dark) Atmosphere()
+                    Box(Modifier.fillMaxSize().safeDrawingPadding()) { content() }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun Atmosphere() {
+    val blur = remember {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            runCatching { RenderEffect.createBlurEffect(1f, 1f, Shader.TileMode.CLAMP) }.isSuccess
+    }
+    Box(
+        Modifier.fillMaxSize().graphicsLayer {
+            if (blur) {
+                renderEffect = RenderEffect.createBlurEffect(22f, 22f, Shader.TileMode.CLAMP)
+                    .asComposeRenderEffect()
+            }
+        }.drawWithCache {
+            val violet = Brush.radialGradient(
+                colors = listOf(Color(0xFF2D253C), Color(0x002D253C)),
+                center = Offset(size.width * 0.22f, size.height * 0.08f),
+                radius = maxOf(size.width, size.height * 0.62f),
+            )
+            val lime = Brush.radialGradient(
+                colors = listOf(HowlPalette.Lime.copy(alpha = 0.12f), Color.Transparent),
+                center = Offset(size.width * 0.92f, size.height * 0.16f),
+                radius = size.width * 0.55f,
+            )
+            val warm = Brush.radialGradient(
+                colors = listOf(HowlPalette.Orange.copy(alpha = 0.09f), Color.Transparent),
+                center = Offset(size.width * 0.12f, size.height * 0.94f),
+                radius = size.width * 0.72f,
+            )
+            onDrawBehind {
+                drawRect(violet)
+                drawRect(lime)
+                drawRect(warm)
+            }
+        },
+    )
 }

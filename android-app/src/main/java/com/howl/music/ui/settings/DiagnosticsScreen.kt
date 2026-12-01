@@ -3,6 +3,7 @@ package com.howl.music.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +21,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.howl.music.media.PlaybackOutputDiagnostics
 import com.howl.music.ui.components.HowlButton
+import com.howl.music.ui.theme.HowlGlass
 import com.howl.music.ui.theme.HowlSpacing
 import kotlinx.coroutines.delay
 import java.text.NumberFormat
@@ -49,10 +51,21 @@ internal fun DiagnosticsScreen(
         Text("Output diagnostics", style = MaterialTheme.typography.headlineLarge,
             modifier = Modifier.semantics { heading() })
         val snapshot = output
-        if (snapshot == null) {
-            Text("Waiting for playback diagnostics")
-        } else {
-            OutputFields(snapshot)
+        HowlGlass(
+            modifier = Modifier.fillMaxWidth(),
+            tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
+            frost = true,
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(HowlSpacing.Large),
+                verticalArrangement = Arrangement.spacedBy(HowlSpacing.Medium),
+            ) {
+                if (snapshot == null) {
+                    Text("Waiting for playback diagnostics")
+                } else {
+                    OutputFields(snapshot)
+                }
+            }
         }
     }
 }
