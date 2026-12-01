@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <iostream>
 #include <new>
 #include <numbers>
 #include <thread>
@@ -80,8 +81,8 @@ TEST(EqState, BatchMatchesIndividualTargetsAndRejectsPartialInvalidUpdate) {
     for (int32_t i = 0; i < 16; ++i) {
         auto a = tone(i);
         auto b = a;
-        batch.process(a.data(), kFrames);
-        individual.process(b.data(), kFrames);
+        batch.process(a.data(), kFrames, 2);
+        individual.process(b.data(), kFrames, 2);
         EXPECT_EQ(a, b);
         if (i == 15) EXPECT_NE(a, tone(i));
     }
@@ -97,7 +98,7 @@ TEST(EqState, RampsPresetInAndBackToExactFlat) {
         if (i == 15) graph.resetEqToFlat();
         auto block = tone(i);
         const auto dry = block;
-        graph.process(block.data(), kFrames);
+        graph.process(block.data(), kFrames, 2);
         for (int32_t frame = 0; frame < kFrames; ++frame) {
             EXPECT_LT(std::abs(block[2 * frame] - previous), 0.006f);
             previous = block[2 * frame];
@@ -113,9 +114,9 @@ TEST(EqState, RampsPresetInAndBackToExactFlat) {
     for (int32_t i = 0; i < 5; ++i) {
         auto a = tone(i);
         auto b = a;
-        graph.process(a.data(), kFrames);
-        split.process(b.data(), 120);
-        split.process(b.data() + 240, kFrames - 120);
+        graph.process(a.data(), kFrames, 2);
+        split.process(b.data(), 120, 2);
+        split.process(b.data() + 240, kFrames - 120, 2);
         EXPECT_NEAR(a.back(), b.back(), 1.0e-7f);
     }
 }
@@ -146,7 +147,7 @@ TEST(EqState, ConcurrentUpdatesStayFiniteAndProcessDoesNotAllocate) {
         auto block = tone(i);
         {
             AllocationTracker track(allocations);
-            graph.process(block.data(), kFrames);
+            graph.process(block.data(), kFrames, 2);
         }
         EXPECT_TRUE(std::all_of(block.begin(), block.end(), [](float x) {
             return std::isfinite(x) && std::abs(x) < 100.0f;
@@ -159,7 +160,7 @@ TEST(EqState, ConcurrentUpdatesStayFiniteAndProcessDoesNotAllocate) {
     graph.resetEqToFlat();
     for (int32_t i = 0; i < 5; ++i) {
         auto block = tone(i);
-        graph.process(block.data(), kFrames);
+        graph.process(block.data(), kFrames, 2);
         if (i == 4) EXPECT_EQ(block, tone(i));
     }
 }
@@ -209,7 +210,7 @@ TEST(EqState, ParametricResponseMatchesRenderedTonesAndRejectsInvalidUpdates) {
                     samples[i * 2] = samples[i * 2 + 1] = source;
                     if (block >= 50) input += source * source;
                 }
-                graph.process(samples.data(), kFrames);
+                graph.process(samples.data(), kFrames, 2);
                 if (block >= 50) {
                     for (int i = 0; i < kFrames; ++i) rendered += samples[i * 2] * samples[i * 2];
                 }
@@ -219,7 +220,7 @@ TEST(EqState, ParametricResponseMatchesRenderedTonesAndRejectsInvalidUpdates) {
             EXPECT_NEAR(10 * std::log10(rendered / input), 20 * std::log10(expected), 0.01);
             graph.setBypassed(true);
             auto block = tone(0);
-            graph.process(block.data(), kFrames);
+            graph.process(block.data(), kFrames, 2);
             EXPECT_EQ(block, tone(0));
         }
     }
@@ -251,7 +252,7 @@ TEST(EqState, AutomaticHeadroomAccountsForCombinedBoostAndPreamp) {
                 std::size_t allocations = 0;
                 {
                     AllocationTracker tracker(allocations);
-                    graph.process(samples.data(), kFrames);
+                    graph.process(samples.data(), kFrames, 2);
                 }
                 EXPECT_EQ(allocations, 0u);
                 if (block >= 50) {
@@ -277,7 +278,8 @@ TEST(EqState, AutoHeadroomCapsMixedSignalPeaksDuringRapidEdits) {
         settings.parametricBands[1] = {howl::ParametricFilterType::Peak, 1300, -8, 2};
         settings.parametricBands[2] = {howl::ParametricFilterType::HighShelf, 1600, 10, 1};
         ASSERT_TRUE(graph.applyDspSettings(settings));
-        float peak = 0;
+        graph.resetLimiterObservation();
+        float editPeak = 0.0f;
         for (int block = 0; block < 4200; ++block) {
             if (block >= 2100 && block % 2 == 0) {
                 settings.parametricBands[2].gainDb = block % 4 == 0 ? 10 : -4;
@@ -295,18 +297,24 @@ TEST(EqState, AutoHeadroomCapsMixedSignalPeaksDuringRapidEdits) {
             std::size_t allocations = 0;
             {
                 AllocationTracker tracker(allocations);
-                graph.process(input.data(), kFrames);
+                graph.process(input.data(), kFrames, 2);
             }
             ASSERT_EQ(allocations, 0u);
             for (int frame = 0; frame < kFrames; ++frame) {
                 ASSERT_TRUE(std::isfinite(input[2 * frame]));
                 ASSERT_FLOAT_EQ(input[2 * frame] * -0.5f, input[2 * frame + 1]);
-                peak = std::max(peak, std::abs(input[2 * frame]));
+                if (block >= 2100) editPeak = std::max(editPeak, std::abs(input[2 * frame]));
             }
         }
-        // The trim holds the mixed signal. The safety limiter is not required
-        // to sit on 0.999 for this fixture, including while the shelf edits.
-        EXPECT_GT(peak, 0.5f);
-        EXPECT_LE(peak, 1.0f);
+        const auto observation = graph.limiterObservation();
+        const double under1DbPercent = observation.samples == 0
+            ? 0.0
+            : 100.0 * static_cast<double>(observation.samplesUnder1Db) /
+                  static_cast<double>(observation.samples);
+        std::cout << "EqState.AutoHeadroomCapsMixedSignalPeaksDuringRapidEdits rate=" << rate
+                  << " rapidEditPeak=" << editPeak
+                  << " limiterUnder1DbPercent=" << under1DbPercent << '\n';
+        EXPECT_LE(editPeak, 0.90f) << rate;
+        EXPECT_GT(under1DbPercent, 99.0) << rate;
     }
 }

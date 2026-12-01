@@ -126,10 +126,15 @@ struct ProcessGraph::Impl {
     bool protectPeaks = false;
     float peakGain = 1.0f;
     float peakRelease = 0.0f;
+    float minimumLimiterGain = 1.0f;
+    std::uint64_t limiterSamples = 0;
+    std::uint64_t limiterSamplesUnder1Db = 0;
     std::vector<double> workspace;
 
     void protectSamplePeaks(float* samples, int32_t frames) noexcept {
-        applySamplePeakGuard(samples, frames, channelCount, protectPeaks, peakGain, peakRelease);
+        applySamplePeakGuard(
+            samples, frames, channelCount, protectPeaks, peakGain, peakRelease,
+            minimumLimiterGain, limiterSamples, limiterSamplesUnder1Db);
     }
 
     void processBlock(float* interleaved, int32_t frames) noexcept {
@@ -175,6 +180,7 @@ struct ProcessGraph::Impl {
         const auto& state = slots[readSlot];
         activePreamp = state.settings.preampDb;
         const float requested = state.attenuationDb;
+        const float previousHeld = heldAttenuation;
         // A downward edit publishes a smaller trim while the previous, louder
         // filter is still crossfading out. Hold the larger trim for one ramp.
         if (requested >= heldAttenuation) {
@@ -184,7 +190,9 @@ struct ProcessGraph::Impl {
             // Restart so the hold covers the latest crossfade, not an older one.
             attenuationHold = std::max(rampFrames, 1);
         }
-        gain.setTargetGainDb(activePreamp - heldAttenuation);
+        // An increase in trim is applied before this block, so the boost
+        // cannot fade in ahead of the cut.
+        gain.setTargetGainDb(activePreamp - heldAttenuation, heldAttenuation > previousHeld);
         eq.setBandGainsDb(state.settings.mode == EqMode::Graphic
             ? state.settings.bandsDb : std::array<float, kEqBandCount>{});
         parametric.setTarget(state.filters);
@@ -343,6 +351,22 @@ int32_t ProcessGraph::maxBlockSize() const {
 
 int32_t ProcessGraph::channelCount() const {
     return impl_ != nullptr ? impl_->channelCount : 0;
+}
+
+void ProcessGraph::resetLimiterObservation() noexcept {
+    if (impl_ == nullptr) return;
+    impl_->minimumLimiterGain = 1.0f;
+    impl_->limiterSamples = 0;
+    impl_->limiterSamplesUnder1Db = 0;
+}
+
+ProcessGraph::LimiterObservation ProcessGraph::limiterObservation() const noexcept {
+    if (impl_ == nullptr) return {};
+    return {impl_->minimumLimiterGain, impl_->limiterSamples, impl_->limiterSamplesUnder1Db};
+}
+
+void ProcessGraph::process(float* interleaved, int32_t frames) {
+    process(interleaved, frames, -1);
 }
 
 void ProcessGraph::process(float* interleaved, int32_t frames, int32_t channelCount) {

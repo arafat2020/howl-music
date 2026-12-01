@@ -1,5 +1,8 @@
 #include "howl/engine.h"
+#include "howl/dsp/playback_process.h"
 #include "howl/wav_decoder.h"
+
+#include <cmath>
 
 #if defined(__ANDROID__)
 #include <chrono>
@@ -250,6 +253,20 @@ Status Engine::applyEqState(const EqState& state) noexcept {
 
 void Engine::resetEqToFlat() noexcept {
     processGraph_.resetEqToFlat();
+}
+
+Status Engine::preparePlaybackGraph(
+    double sampleRate, int32_t maxBlockSize, int32_t channelCount) {
+    if (!std::isfinite(sampleRate) || sampleRate <= 0.0 || maxBlockSize <= 0 || channelCount <= 0) {
+        return Status::InvalidArgument;
+    }
+    processGraph_.prepare(sampleRate, maxBlockSize, channelCount);
+    return processGraph_.isPrepared() ? Status::Ok : Status::InvalidArgument;
+}
+
+void Engine::processPlaybackBlock(float* interleaved, int32_t frames) {
+    if (interleaved == nullptr || frames <= 0 || !processGraph_.isPrepared()) return;
+    processPlaybackBuffer(processGraph_, interleaved, frames, processGraph_.channelCount());
 }
 
 Status Engine::setRepeatMode(RepeatMode mode) {
@@ -676,7 +693,9 @@ void Engine::prepareProcessGraphLocked() {
     const int32_t channels = output_->channelCount();
     // Conservative max block — covers typical Oboe bursts without alloc in process().
     constexpr int32_t kMaxBlock = 2048;
-    processGraph_.prepare(static_cast<double>(rate), kMaxBlock, channels);
+    if (preparePlaybackGraph(static_cast<double>(rate), kMaxBlock, channels) != Status::Ok) {
+        return;
+    }
     processGraph_.setBypassed(false);
     output_->setProcessGraph(&processGraph_);
 }

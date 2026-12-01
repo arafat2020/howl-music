@@ -1,5 +1,6 @@
 #include "howl/audio_output.h"
 
+#include "howl/dsp/playback_process.h"
 #include "howl/dsp/process_graph.h"
 #include "howl/pcm_ring_buffer.h"
 #include "howl/sine_osc.h"
@@ -74,11 +75,11 @@ struct AudioOutput::Impl : public oboe::AudioStreamDataCallback,
                 underrunCount.fetch_add(1, std::memory_order_relaxed);
             }
             // Graph after pop: process only frames that contain audio.
+            // processPlaybackBuffer is bound to the 3-argument process overload
+            // and takes this stream's channel count.
             auto* activeGraph = graph.load(std::memory_order_acquire);
             if (activeGraph != nullptr && got > 0) {
-                // Pass the stream channel count. A graph prepared for a
-                // different count leaves this buffer unchanged.
-                activeGraph->process(out, got, channels);
+                processPlaybackBuffer(*activeGraph, out, got, channels);
             }
             if (analyze) meter.publish(out, sampleCount);
             return oboe::DataCallbackResult::Continue;

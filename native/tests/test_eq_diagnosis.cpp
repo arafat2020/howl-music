@@ -1,4 +1,6 @@
+#include "howl/dsp/playback_process.h"
 #include "howl/dsp/process_graph.h"
+#include "howl/engine.h"
 
 #include <gtest/gtest.h>
 
@@ -6,7 +8,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <fstream>
+#include <iostream>
 #include <numbers>
+#include <sstream>
+#include <string>
+#include <type_traits>
 #include <vector>
 
 namespace {
@@ -37,7 +44,7 @@ ClipStats measureFullScaleStackedBoost(double rate) {
             const float s = std::sin(2.0 * std::numbers::pi * 500.0 * t);
             buf[static_cast<std::size_t>(i * 2)] = buf[static_cast<std::size_t>(i * 2 + 1)] = s;
         }
-        graph.process(buf.data(), kBlock);
+        graph.process(buf.data(), kBlock, 2);
         if (block < kSettle) continue;
         for (int i = 0; i < kBlock; ++i) {
             const float s = buf[static_cast<std::size_t>(i * 2)];
@@ -69,7 +76,7 @@ TEST(EqDiagnosis, QuietStackedBoostStaysLinearAndFinite) {
             buf[static_cast<std::size_t>(i * 2)] = s;
             buf[static_cast<std::size_t>(i * 2 + 1)] = s;
         }
-        graph.process(buf.data(), 256);
+        graph.process(buf.data(), 256, 2);
         if (block < 40) continue;
         for (int i = 0; i < 256; ++i) {
             const float s = buf[static_cast<std::size_t>(i * 2)];
@@ -83,10 +90,9 @@ TEST(EqDiagnosis, QuietStackedBoostStaysLinearAndFinite) {
     EXPECT_LT(peak, 0.50f);
 }
 
-// Root cause, shipping default (autoHeadroom off). A 0 dBFS 500 Hz sine through every
-// graphic band at +12 dB leaves the graph at about +18.4 dB. Hard-clipping that to
-// [-1, 1] is about 40% THD. The musical requirement is peak <= 1.
-TEST(EqDiagnosis, DefaultFullScaleStackedBoostExceedsFullScale) {
+// Opt-out. autoHeadroom is forced off, so a 0 dBFS 500 Hz sine through every
+// graphic band at +12 dB leaves the graph at about +18.4 dB.
+TEST(EqDiagnosis, Optout_AutoHeadroomFalse_ExceedsFullScale) {
     for (double rate : {44100.0, 48000.0}) {
         const ClipStats stats = measureFullScaleStackedBoost(rate);
         EXPECT_EQ(stats.nonfinite, 0) << rate;
@@ -111,7 +117,7 @@ TEST(EqDiagnosis, AutoHeadroomHoldsTheSteadySine) {
             const float s = std::sin(2.0 * std::numbers::pi * (block * 512 + i) * 500.0 / 48000.0);
             buf[static_cast<std::size_t>(i * 2)] = buf[static_cast<std::size_t>(i * 2 + 1)] = s;
         }
-        graph.process(buf.data(), 512);
+        graph.process(buf.data(), 512, 2);
         if (block < 20) continue;
         for (float s : buf) peak = std::max(peak, std::abs(s));
     }
@@ -119,9 +125,8 @@ TEST(EqDiagnosis, AutoHeadroomHoldsTheSteadySine) {
     EXPECT_GT(graph.headroomAttenuationDb(), 30.0f);
 }
 
-// The static magnitude estimate does not cover this mixed signal, so the sample
-// guard pins the peak at the 0.999 ceiling.
-TEST(EqDiagnosis, HeadroomLimiterPinsTheMixedSignal) {
+// Settled mixed signal stays under 0.70 and the sample guard does not reduce gain.
+TEST(EqDiagnosis, HeadroomKeepsMixedSignalBelowCeiling) {
     howl::ProcessGraph graph;
     graph.prepare(44100.0, 256, 2);
     howl::DspSettings settings{};
@@ -136,6 +141,7 @@ TEST(EqDiagnosis, HeadroomLimiterPinsTheMixedSignal) {
 
     float peak = 0.0f;
     for (int block = 0; block < 400; ++block) {
+        if (block == 80) graph.resetLimiterObservation();
         std::vector<float> buf(256 * 2);
         for (int frame = 0; frame < 256; ++frame) {
             const int offset = block * 256 + frame;
@@ -145,18 +151,25 @@ TEST(EqDiagnosis, HeadroomLimiterPinsTheMixedSignal) {
             buf[static_cast<std::size_t>(2 * frame)] = sample;
             buf[static_cast<std::size_t>(2 * frame + 1)] = -0.5f * sample;
         }
-        graph.process(buf.data(), 256);
+        graph.process(buf.data(), 256, 2);
         if (block < 80) continue;
         for (int frame = 0; frame < 256; ++frame) {
-            peak = std::max(peak, std::abs(buf[static_cast<std::size_t>(2 * frame)]));
+            const float sample = buf[static_cast<std::size_t>(2 * frame)];
+            ASSERT_TRUE(std::isfinite(sample));
+            peak = std::max(peak, std::abs(sample));
         }
     }
-    EXPECT_NEAR(peak, howl::EqParams::kLimiterCeiling, 1.0e-6f);
+    const auto observation = graph.limiterObservation();
+    std::cout << "EqDiagnosis.HeadroomKeepsMixedSignalBelowCeiling peak=" << peak
+              << " minimumLimiterGain=" << observation.minimumGain << '\n';
+    EXPECT_LE(peak, 0.70f);
+    EXPECT_GT(observation.samples, 0u);
+    EXPECT_EQ(observation.minimumGain, 1.0f);
 }
 
-// Not the playback path (Oboe prepares the stream channel count). Proves what
-// process() does when that count is wrong: one state walks the interleaved pair.
-TEST(EqDiagnosis, MonoPrepareSmearsAStereoBuffer) {
+// Legacy 2-arg process() assumes the channel count from prepare(). A stereo
+// layout after a mono prepare is walked as mono.
+TEST(EqDiagnosis, Legacy2Arg_MonoAssumesPreparedChannels) {
     howl::ProcessGraph graph;
     graph.prepare(48000.0, 256, 1);
     ASSERT_TRUE(graph.setEqBandGainDb(5, 12.0f));
@@ -168,7 +181,14 @@ TEST(EqDiagnosis, MonoPrepareSmearsAStereoBuffer) {
             buf[static_cast<std::size_t>(i * 2)] = 0.2f * std::sin(2.0 * std::numbers::pi * 1000.0 * t);
             buf[static_cast<std::size_t>(i * 2 + 1)] = 0.0f;
         }
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
+#endif
         graph.process(buf.data(), 256);
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
         for (int i = 0; i < 256; ++i) {
             maxRight = std::max(maxRight, std::abs(buf[static_cast<std::size_t>(i * 2 + 1)]));
         }
@@ -194,14 +214,14 @@ TEST(EqDiagnosis, ActiveGraphicBlockIsFiniteAndBounded) {
         };
         for (int i = 0; i < 20; ++i) {
             restore();
-            graph.process(buf.data(), 512);
+            graph.process(buf.data(), 512, 2);
         }
         EXPECT_TRUE(std::all_of(buf.begin(), buf.end(), [](float s) { return std::isfinite(s); }));
         constexpr int kIters = 200;
         const auto t0 = std::chrono::steady_clock::now();
         for (int i = 0; i < kIters; ++i) {
             restore();
-            graph.process(buf.data(), 512);
+            graph.process(buf.data(), 512, 2);
         }
         const double meanUs = std::chrono::duration<double, std::micro>(
                                   std::chrono::steady_clock::now() - t0)
@@ -211,4 +231,132 @@ TEST(EqDiagnosis, ActiveGraphicBlockIsFiniteAndBounded) {
         // The study machine at -O2, timing process() only, measured about 21 us median.
         EXPECT_LT(meanUs, 5000.0) << "rate=" << rate;
     }
+}
+
+double harmonicPower(const std::vector<float>& samples, double frequency, double rate) {
+    double real = 0.0;
+    double imag = 0.0;
+    for (std::size_t i = 0; i < samples.size(); ++i) {
+        const double phase = 2.0 * std::numbers::pi * frequency * static_cast<double>(i) / rate;
+        real += samples[i] * std::cos(phase);
+        imag += samples[i] * std::sin(phase);
+    }
+    return real * real + imag * imag;
+}
+
+// Engine setters, every graphic band at +12 dB, full-scale sine.
+TEST(EqDiagnosis, EngineSettersKeepFullScaleStackedSineClean) {
+    constexpr double kRate = 48000.0;
+    constexpr int kBlock = 512;
+    constexpr double kFrequency = 500.0;
+    auto engine = howl::Engine::create();
+    ASSERT_EQ(engine->preparePlaybackGraph(kRate, kBlock, 2), howl::Status::Ok);
+    ASSERT_EQ(engine->setPreampGainDb(0.0f), howl::Status::Ok);
+    for (int band = 0; band < static_cast<int>(howl::kEqBandCount); ++band) {
+        ASSERT_EQ(engine->setEqBandGainDb(band, 12.0f), howl::Status::Ok);
+    }
+
+    float peak = 0.0f;
+    int clipped = 0;
+    int frames = 0;
+    // 500 Hz at 48 kHz is 96 samples per cycle. 50 cycles keep every harmonic
+    // on a bin, so the fundamental does not leak into the THD sum.
+    constexpr int kMeasure = 96 * 50;
+    std::vector<float> measured;
+    measured.reserve(static_cast<std::size_t>(kMeasure));
+    int rendered = 0;
+    for (int block = 0; measured.size() < static_cast<std::size_t>(kMeasure); ++block) {
+        std::vector<float> buf(static_cast<std::size_t>(kBlock * 2));
+        for (int i = 0; i < kBlock; ++i) {
+            const double t = static_cast<double>(rendered) / kRate;
+            const float s = std::sin(2.0 * std::numbers::pi * kFrequency * t);
+            buf[static_cast<std::size_t>(i * 2)] = buf[static_cast<std::size_t>(i * 2 + 1)] = s;
+            ++rendered;
+        }
+        engine->processPlaybackBlock(buf.data(), kBlock);
+        for (int i = 0; i < kBlock; ++i) {
+            const float s = buf[static_cast<std::size_t>(i * 2)];
+            ASSERT_TRUE(std::isfinite(s));
+            peak = std::max(peak, std::abs(s));
+            if (std::abs(s) > 1.0f) ++clipped;
+            ++frames;
+            // One second of settle, then an integer number of cycles.
+            if (rendered > static_cast<int>(kRate) &&
+                measured.size() < static_cast<std::size_t>(kMeasure)) {
+                measured.push_back(s);
+            }
+        }
+    }
+    double harmonic = 0.0;
+    for (int k = 2; k <= 8; ++k) {
+        harmonic += harmonicPower(measured, kFrequency * k, kRate);
+    }
+    const double fundamental = harmonicPower(measured, kFrequency, kRate);
+    const double thd = std::sqrt(harmonic / fundamental);
+    std::cout << "EqDiagnosis.EngineSettersKeepFullScaleStackedSineClean peak=" << peak
+              << " clipped=" << clipped << " frames=" << frames << " thd=" << thd << '\n';
+    EXPECT_LE(peak, 1.0f);
+    EXPECT_EQ(clipped, 0);
+    EXPECT_LT(thd, 0.001);
+}
+
+TEST(EqDiagnosis, MismatchedChannelCountLeavesTheBufferUnchanged) {
+    howl::ProcessGraph graph;
+    graph.prepare(48000.0, 256, 1);
+    ASSERT_TRUE(graph.setEqBandGainDb(5, 12.0f));
+    std::vector<float> buf(256 * 2, 0.0f);
+    for (int i = 0; i < 256; ++i) {
+        buf[static_cast<std::size_t>(i * 2)] =
+            0.2f * std::sin(2.0 * std::numbers::pi * i / 48.0);
+    }
+    const auto original = buf;
+    graph.process(buf.data(), 256, 2);
+    EXPECT_EQ(buf, original);
+}
+
+TEST(EqDiagnosis, PlaybackBufferEntryUsesThreeArgumentProcess) {
+    static_assert(std::is_same_v<
+                  decltype(&howl::processPlaybackBuffer),
+                  void (*)(howl::ProcessGraph&, float*, int32_t, int32_t)>);
+
+    std::ifstream source{HOWL_OBOE_OUTPUT};
+    ASSERT_TRUE(source.is_open()) << HOWL_OBOE_OUTPUT;
+    std::ostringstream text;
+    text << source.rdbuf();
+    const std::string body = text.str();
+    EXPECT_NE(body.find("processPlaybackBuffer("), std::string::npos);
+    EXPECT_EQ(body.find("->process("), std::string::npos);
+
+    howl::ProcessGraph graph;
+    graph.prepare(48000.0, 64, 1);
+    ASSERT_TRUE(graph.setEqBandGainDb(5, 12.0f));
+    std::vector<float> buf(64 * 2, 0.25f);
+    const auto original = buf;
+    howl::processPlaybackBuffer(graph, buf.data(), 64, 2);
+    EXPECT_EQ(buf, original);
+}
+
+TEST(EqDiagnosis, MonoThreeArgumentProcessBoostsThePreparedChannel) {
+    howl::ProcessGraph graph;
+    graph.prepare(48000.0, 256, 1);
+    ASSERT_TRUE(graph.setEqBandGainDb(5, 12.0f));
+    double inputEnergy = 0.0;
+    double outputEnergy = 0.0;
+    for (int block = 0; block < 40; ++block) {
+        std::vector<float> buf(256);
+        for (int i = 0; i < 256; ++i) {
+            const double t = (block * 256 + i) / 48000.0;
+            buf[static_cast<std::size_t>(i)] =
+                0.2f * std::sin(2.0 * std::numbers::pi * 1000.0 * t);
+            if (block >= 20) inputEnergy += buf[static_cast<std::size_t>(i)] * buf[static_cast<std::size_t>(i)];
+        }
+        graph.process(buf.data(), 256, 1);
+        if (block < 20) continue;
+        for (float sample : buf) {
+            ASSERT_TRUE(std::isfinite(sample));
+            outputEnergy += sample * sample;
+        }
+    }
+    const double gain = std::sqrt(outputEnergy / inputEnergy);
+    EXPECT_NEAR(gain, 3.981, 0.05);
 }

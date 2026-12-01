@@ -34,6 +34,9 @@ void applySamplePeakGuard(
     int32_t channelCount,
     bool enabled,
     float& peakGain,
-    float peakRelease) noexcept;
+    float peakRelease,
+    float& minimumGain,
+    std::uint64_t& samplesSeen,
+    std::uint64_t& samplesUnder1Db) noexcept;
 
 }  // namespace howl

@@ -31,14 +31,14 @@ TEST(EqRepair, HeadroomBoundsStackedFullScaleImpulse) {
         ASSERT_TRUE(graph.applyDspSettings(settings));
 
         std::vector<float> block(512 * 2, 0.0f);
-        for (int i = 0; i < 8; ++i) graph.process(block.data(), 512);
+        for (int i = 0; i < 8; ++i) graph.process(block.data(), 512, 2);
 
         block[0] = block[1] = 1.0f;
-        graph.process(block.data(), 512);
+        graph.process(block.data(), 512, 2);
         float peak = peakOf(block);
         for (int i = 0; i < 30; ++i) {
             std::fill(block.begin(), block.end(), 0.0f);
-            graph.process(block.data(), 512);
+            graph.process(block.data(), 512, 2);
             peak = std::max(peak, peakOf(block));
         }
         EXPECT_TRUE(std::isfinite(peak)) << rate;
@@ -74,7 +74,7 @@ TEST(EqRepair, HeadroomBoundsTheMixedSignalWithoutTheLimiter) {
             buf[static_cast<std::size_t>(2 * frame)] = sample;
             buf[static_cast<std::size_t>(2 * frame + 1)] = -0.5f * sample;
         }
-        graph.process(buf.data(), 256);
+        graph.process(buf.data(), 256, 2);
         if (block < 80) continue;
         peak = std::max(peak, peakOf(buf));
         for (float sample : buf) ASSERT_TRUE(std::isfinite(sample));
@@ -95,14 +95,14 @@ TEST(EqRepair, ShelfMorphStaysNearTheEndpointGain) {
     ASSERT_TRUE(graph.applyDspSettings(settings));
 
     std::vector<float> block(256 * 2, 0.0f);
-    for (int i = 0; i < 20; ++i) graph.process(block.data(), 256);
+    for (int i = 0; i < 20; ++i) graph.process(block.data(), 256, 2);
 
     auto impulsePeak = [&]() {
         float peak = 0.0f;
         for (int i = 0; i < 8; ++i) {
             std::fill(block.begin(), block.end(), 0.0f);
             if (i == 0) block[0] = block[1] = 0.25f;
-            graph.process(block.data(), 256);
+            graph.process(block.data(), 256, 2);
             peak = std::max(peak, peakOf(block));
         }
         return peak;
@@ -149,7 +149,7 @@ TEST(EqRepair, SplitsBlocksLargerThanThePreparedMaximum) {
     std::vector<float> buf(128 * 2, 1.0f);
     for (int i = 0; i < 20; ++i) {
         std::fill(buf.begin(), buf.end(), 1.0f);
-        graph.process(buf.data(), 128);
+        graph.process(buf.data(), 128, 2);
     }
     EXPECT_NEAR(buf.back(), std::pow(10.0f, -6.0f / 20.0f), 1.0e-5f);
 }
@@ -160,7 +160,7 @@ TEST(EqRepair, RejectsAnAbsurdBlockLength) {
     ASSERT_TRUE(graph.setTargetGainDb(-6.0f));
     std::vector<float> buf(4000 * 2, 0.5f);
     const auto original = buf;
-    graph.process(buf.data(), 4000);
+    graph.process(buf.data(), 4000, 2);
     EXPECT_EQ(buf, original);
 }
 

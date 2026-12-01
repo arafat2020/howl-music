@@ -54,6 +54,21 @@ public:
     /** Attenuation requested by the last settings snapshot consumed by the graph. */
     float headroomAttenuationDb() const noexcept;
 
+    /**
+     * Sample-peak guard observation since the last reset.
+     * minimumGain is the smallest gain the guard applied. 1 means it did not reduce.
+     * samplesUnder1Db counts frames whose reduction was strictly under 1 dB.
+     * Read after process() returns; the audio thread is the writer.
+     */
+    struct LimiterObservation {
+        float minimumGain = 1.0f;
+        std::uint64_t samples = 0;
+        std::uint64_t samplesUnder1Db = 0;
+    };
+
+    void resetLimiterObservation() noexcept;
+    LimiterObservation limiterObservation() const noexcept;
+
     bool isPrepared() const;
 
     double sampleRate() const;
@@ -64,12 +79,18 @@ public:
      * In-place process interleaved Float32 (L R L R …).
      * Identity when bypassed or when all gain settings are flat.
      *
-     * channelCount < 0 uses the count from prepare(). Any other count that
-     * does not match prepare() is rejected and the buffer is left unchanged.
-     * Blocks larger than the prepared maximum are processed in prepared-sized
-     * pieces. A length more than 32 prepared blocks is rejected.
+     * A channelCount that does not match prepare() is rejected and the buffer
+     * is left unchanged. Blocks larger than the prepared maximum are processed
+     * in prepared-sized pieces. A length more than 32 prepared blocks is rejected.
      */
-    void process(float* interleaved, int32_t frames, int32_t channelCount = -1);
+    void process(float* interleaved, int32_t frames, int32_t channelCount);
+
+    /**
+     * Assumes the buffer was interleaved at the channel count from prepare().
+     * Pass the buffer's own channel count to the 3-argument overload instead.
+     */
+    [[deprecated("Pass the buffer channel count. This overload assumes prepare()'s channel count.")]]
+    void process(float* interleaved, int32_t frames);
 
     /** Non-RT: which backend compiled in. */
     static const char* backendName();

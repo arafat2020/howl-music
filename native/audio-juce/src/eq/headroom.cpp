@@ -91,13 +91,18 @@ void applySamplePeakGuard(
     int32_t channelCount,
     bool enabled,
     float& peakGain,
-    float peakRelease) noexcept {
+    float peakRelease,
+    float& minimumGain,
+    std::uint64_t& samplesSeen,
+    std::uint64_t& samplesUnder1Db) noexcept {
     // Safety ceiling after the l1 trim. Attack is instant because this
     // stage has no lookahead: a sample that is already over the ceiling
     // has to be brought down on this sample. The trim is what keeps
     // ordinary boosts from landing here.
     if (!enabled || samples == nullptr || frames <= 0 || channelCount <= 0) return;
     constexpr float ceiling = EqParams::kLimiterCeiling;
+    // 10^(-1/20). Reduction is under 1 dB while the applied gain is above this.
+    constexpr float kGainAbove1DbReduction = 0.8912509381337456f;
     for (int32_t frame = 0; frame < frames; ++frame, samples += channelCount) {
         float peak = 0.0f;
         bool finite = true;
@@ -110,14 +115,18 @@ void applySamplePeakGuard(
             peak = std::max(peak, std::abs(sample));
         }
         // A non-finite sample must not poison the shared gain.
-        if (!finite) continue;
-        const float limit = peak > ceiling ? ceiling / peak : 1.0f;
-        peakGain = std::min(limit, peakGain + (1.0f - peakGain) * peakRelease);
-        if (peakGain < 1.0f) {
-            for (int32_t channel = 0; channel < channelCount; ++channel) {
-                samples[channel] *= peakGain;
+        if (finite) {
+            const float limit = peak > ceiling ? ceiling / peak : 1.0f;
+            peakGain = std::min(limit, peakGain + (1.0f - peakGain) * peakRelease);
+            if (peakGain < 1.0f) {
+                for (int32_t channel = 0; channel < channelCount; ++channel) {
+                    samples[channel] *= peakGain;
+                }
             }
         }
+        minimumGain = std::min(minimumGain, peakGain);
+        ++samplesSeen;
+        if (peakGain > kGainAbove1DbReduction) ++samplesUnder1Db;
     }
 }
 
