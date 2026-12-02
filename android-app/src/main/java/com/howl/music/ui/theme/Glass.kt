@@ -38,7 +38,7 @@ internal fun HowlGlass(
     tint: Color = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     frost: Boolean = false,
-    elevation: Dp = 10.dp,
+    elevation: Dp = 6.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -52,17 +52,16 @@ internal fun HowlGlass(
                     elevation = elevation,
                     shape = shape,
                     clip = false,
-                    ambientColor = colors.secondary.copy(alpha = if (dark) 0.30f else 0.14f),
-                    spotColor = colors.background.copy(alpha = if (dark) 0.66f else 0.20f),
+                    ambientColor = colors.secondary.copy(alpha = if (dark) 0.22f else 0.10f),
+                    spotColor = colors.background.copy(alpha = if (dark) 0.48f else 0.14f),
                 )
                 .clip(shape)
                 .border(
                     width = 1.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            sheen.copy(alpha = if (dark) 0.38f else 0.78f),
-                            colors.outlineVariant.copy(alpha = if (dark) 0.50f else 0.85f),
-                        ),
+                    brush = Brush.linearGradient(
+                        0f to sheen.copy(alpha = if (dark) 0.50f else 0.86f),
+                        0.42f to colors.outlineVariant.copy(alpha = if (dark) 0.28f else 0.55f),
+                        1f to HowlPalette.PurpleSilk.copy(alpha = if (dark) 0.42f else 0.36f),
                     ),
                     shape = shape,
                 ),
@@ -72,16 +71,16 @@ internal fun HowlGlass(
                     Modifier
                         .matchParentSize()
                         .graphicsLayer {
-                            if (blurFrost) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blurFrost) {
                                 renderEffect = RenderEffect
-                                    .createBlurEffect(36f, 36f, Shader.TileMode.CLAMP)
+                                    .createBlurEffect(28f, 28f, Shader.TileMode.CLAMP)
                                     .asComposeRenderEffect()
                             }
                         }
                         .drawWithCache {
-                            val violet = colors.secondary.copy(alpha = if (dark) 0.62f else 0.28f)
-                            val lime = colors.primary.copy(alpha = if (dark) 0.42f else 0.22f)
-                            val warm = colors.tertiary.copy(alpha = if (dark) 0.30f else 0.16f)
+                            val violet = colors.secondary.copy(alpha = if (dark) 0.58f else 0.26f)
+                            val lime = colors.primary.copy(alpha = if (dark) 0.38f else 0.20f)
+                            val warm = colors.tertiary.copy(alpha = if (dark) 0.26f else 0.14f)
                             onDrawBehind {
                                 if (blurFrost) {
                                     drawCircle(violet, size.minDimension * 0.46f, Offset(size.width * 0.02f, 0f))
@@ -110,14 +109,20 @@ internal fun HowlGlass(
             Box(
                 Modifier.matchParentSize().drawWithCache {
                     val body = Brush.verticalGradient(
-                        0f to lerp(tint, sheen, if (dark) 0.16f else 0.42f),
-                        0.22f to tint,
-                        1f to lerp(tint, colors.background, if (dark) 0.34f else 0.06f),
+                        0f to lerp(tint, sheen, if (dark) 0.20f else 0.48f),
+                        0.16f to lerp(tint, HowlPalette.PurpleSilk, if (dark) 0.07f else 0.04f),
+                        0.48f to tint,
+                        1f to lerp(tint, colors.background, if (dark) 0.40f else 0.08f),
                     )
                     val gleam = Brush.linearGradient(
-                        colors = listOf(sheen.copy(alpha = if (dark) 0.14f else 0.50f), Color.Transparent),
-                        start = Offset(size.width * 0.02f, 0f),
-                        end = Offset(size.width * 0.92f, size.height * 0.62f),
+                        0f to Color.Transparent,
+                        0.16f to sheen.copy(alpha = if (dark) 0.08f else 0.26f),
+                        0.34f to HowlPalette.LimeSilk.copy(alpha = if (dark) 0.13f else 0.20f),
+                        0.52f to Color.Transparent,
+                        0.80f to HowlPalette.OrangeSilk.copy(alpha = if (dark) 0.07f else 0.10f),
+                        1f to Color.Transparent,
+                        start = Offset(size.width * -0.04f, size.height * 0.02f),
+                        end = Offset(size.width * 1.04f, size.height * 0.74f),
                     )
                     onDrawBehind {
                         drawRect(body)

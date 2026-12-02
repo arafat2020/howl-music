@@ -143,7 +143,7 @@ internal fun HowlNavHost(
                         onToggle = onToggle,
                         onSkipForward = onSkipForward,
                         onExpand = { nav.navigate(NOW_PLAYING) { launchSingleTop = true } },
-                        modifier = Modifier.padding(horizontal = HowlSpacing.Large, vertical = HowlSpacing.Small),
+                        modifier = Modifier.padding(horizontal = HowlSpacing.Small, vertical = HowlSpacing.ExtraSmall),
                     )
                     Tabs(route) { tab ->
                         if (route != tab.route) {
@@ -301,7 +301,7 @@ internal fun HomePreview() {
                 onToggle = {},
                 onSkipForward = {},
                 onExpand = {},
-                modifier = Modifier.padding(horizontal = HowlSpacing.Large, vertical = HowlSpacing.Small),
+                modifier = Modifier.padding(horizontal = HowlSpacing.Small, vertical = HowlSpacing.ExtraSmall),
             )
             Tabs(Tab.Library.route) {}
         }
@@ -384,7 +384,7 @@ private fun Tabs(route: String, onSelect: (Tab) -> Unit) {
     val colors = MaterialTheme.colorScheme
     HowlGlass(
         modifier = Modifier.fillMaxWidth().padding(
-            start = HowlSpacing.Large, end = HowlSpacing.Large, bottom = HowlSpacing.Small,
+            start = HowlSpacing.Small, end = HowlSpacing.Small, bottom = HowlSpacing.ExtraSmall,
         ),
         tint = colors.surface.copy(alpha = 0.78f),
         frost = true,

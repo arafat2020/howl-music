@@ -112,22 +112,22 @@ internal fun LibraryContent(
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            horizontal = HowlSpacing.Large,
-            vertical = HowlSpacing.Small,
+            horizontal = HowlSpacing.Small,
+            vertical = HowlSpacing.ExtraSmall,
         ),
-        verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
+        verticalArrangement = Arrangement.spacedBy(HowlSpacing.ExtraSmall),
     ) {
         item(key = "library-controls") {
-            Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.Medium)) {
+            Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
                 Row(
-                    Modifier.fillMaxWidth().padding(top = HowlSpacing.Medium),
+                    Modifier.fillMaxWidth().padding(top = HowlSpacing.ExtraSmall),
                     horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    OrbitMark(Modifier.size(36.dp).clearAndSetSemantics {})
+                    OrbitMark(Modifier.size(28.dp).clearAndSetSemantics {})
                     Text(
                         "Library",
-                        style = MaterialTheme.typography.headlineLarge,
+                        style = MaterialTheme.typography.titleLarge,
                         modifier = Modifier.weight(1f).semantics { heading() },
                     )
                     HowlButton("Scan music", onScan, primary = false)
@@ -258,13 +258,13 @@ internal fun LibraryContent(
 private fun LibraryNotice(title: String, detail: String, action: (@Composable () -> Unit)? = null) {
     val colors = MaterialTheme.colorScheme
     HowlGlass(
-        modifier = Modifier.fillMaxWidth().padding(top = HowlSpacing.Medium),
+        modifier = Modifier.fillMaxWidth().padding(top = HowlSpacing.Small),
         tint = colors.surface.copy(alpha = 0.8f),
         frost = true,
     ) {
         Column(
-            Modifier.fillMaxWidth().padding(HowlSpacing.Large),
-            verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
+            Modifier.fillMaxWidth().padding(HowlSpacing.Medium),
+            verticalArrangement = Arrangement.spacedBy(HowlSpacing.ExtraSmall),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             OrbitMark(Modifier.size(56.dp).clearAndSetSemantics {})
@@ -294,21 +294,21 @@ private fun LibraryItem(
     val colors = MaterialTheme.colorScheme
     HowlGlass(
         modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.medium,
+        shape = MaterialTheme.shapes.large,
         tint = if (current) colors.primaryContainer.copy(alpha = 0.92f) else colors.surface.copy(alpha = 0.74f),
         contentColor = if (current) colors.onPrimaryContainer else colors.onSurface,
-        elevation = if (current) 6.dp else 3.dp,
+        elevation = if (current) 4.dp else 1.dp,
     ) {
         Row(
             Modifier.fillMaxWidth()
                 .heightIn(min = HowlSpacing.TouchTarget)
                 .semantics { if (current) stateDescription = if (isPlaying) "Playing" else "Paused" }
                 .clickable(onClickLabel = if (onPlayNext != null) "Play" else "Browse") { onClick(row) }
-                .padding(horizontal = HowlSpacing.Medium, vertical = HowlSpacing.Small),
-            horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Medium),
+                .padding(horizontal = HowlSpacing.Small, vertical = HowlSpacing.ExtraSmall),
+            horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AlbumArt(row.uri, 48.dp, Modifier.clip(MaterialTheme.shapes.small))
+            AlbumArt(row.uri, 40.dp, Modifier.clip(MaterialTheme.shapes.small))
             Column(Modifier.weight(1f)) {
                 Text(row.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val meta = listOfNotNull(row.artist, row.album).joinToString(" · ")

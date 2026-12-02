@@ -18,8 +18,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -56,10 +57,12 @@ import com.howl.music.ui.components.HowlIconButton
 import com.howl.music.ui.components.HowlSlider
 import com.howl.music.ui.theme.HowlGlass
 import com.howl.music.ui.theme.HowlMotion
+import com.howl.music.ui.theme.HowlPalette
 import com.howl.music.ui.theme.HowlSpacing
 import com.howl.music.ui.theme.LocalMotionMode
 import com.howl.music.ui.theme.MotionMode
 import com.howl.music.ui.theme.drawGlassOrbit
+import com.howl.music.ui.theme.silkDrift
 import kotlinx.coroutines.delay
 import kotlin.math.roundToLong
 
@@ -95,69 +98,78 @@ internal fun NowPlayingScreen(
         )
         onDrawBehind { drawRect(glow) }
     }) {
-        val artworkLimit = (maxHeight * 0.32f).coerceIn(112.dp, 360.dp)
+        val artworkLimit = (maxHeight * 0.50f).coerceIn(200.dp, 440.dp)
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HowlSpacing.Screen),
-            verticalArrangement = Arrangement.spacedBy(HowlSpacing.Medium),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = HowlSpacing.Screen, vertical = HowlSpacing.Small),
+            verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
+                horizontalArrangement = Arrangement.spacedBy(HowlSpacing.ExtraSmall),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 HowlIconButton("Back", onBack) { BackGlyph() }
                 Text(
-                    "Now Playing",
-                    style = typography.titleMedium,
+                    "Now playing",
+                    style = typography.titleSmall,
+                    color = colors.onSurfaceVariant,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
+                HowlButton("Visualizer", onVisualizer, primary = false)
                 HowlIconButton(
                     label = if (playback.upcomingCount > 0) "Queue, ${playback.upcomingCount} upcoming" else "Queue",
                     onClick = onQueue,
                 ) { QueueGlyph() }
             }
             NowPlayingArtwork(trackUri, artworkLimit, playback.isPlaying) { artworkColor = it }
-            Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small)) {
+            PlaybackProgress(playback, readPositionMs, onSeek)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     playback.title ?: "Nothing playing",
-                    style = typography.displayMedium,
+                    style = typography.headlineSmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.semantics { heading() },
                 )
-                playback.artist?.takeIf { it.isNotBlank() }?.let { artist ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
+                ) {
+                    val artist = playback.artist?.takeIf { it.isNotBlank() }
                     Text(
-                        artist,
+                        artist ?: if (playback.isPlaying) "Playing" else playback.status,
                         color = colors.onSurfaceVariant,
-                        style = typography.titleMedium,
+                        style = typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (artist != null) {
+                        StatusPill(if (playback.isPlaying) "Playing" else playback.status, playback.isPlaying)
+                    }
                 }
-                StatusPill(if (playback.isPlaying) "Playing" else playback.status, playback.isPlaying)
             }
             HowlGlass(
                 modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.extraLarge,
                 tint = colors.surface.copy(alpha = 0.78f),
                 frost = true,
-                elevation = 14.dp,
+                elevation = 8.dp,
             ) {
-                Column(
-                    Modifier.fillMaxWidth().padding(HowlSpacing.Medium),
-                    verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
-                ) {
-                    PlaybackProgress(playback, readPositionMs, onSeek)
-                    TransportRow(
-                        playback = playback,
-                        onToggle = onToggle,
-                        onSkipBack = onSkipBack,
-                        onSkipForward = onSkipForward,
-                        onCycleRepeat = onCycleRepeat,
-                        onToggleShuffle = onToggleShuffle,
-                        onVisualizer = onVisualizer,
-                    )
-                }
+                TransportRow(
+                    playback = playback,
+                    onToggle = onToggle,
+                    onSkipBack = onSkipBack,
+                    onSkipForward = onSkipForward,
+                    onCycleRepeat = onCycleRepeat,
+                    onToggleShuffle = onToggleShuffle,
+                    modifier = Modifier.fillMaxWidth().padding(
+                        horizontal = HowlSpacing.Small,
+                        vertical = HowlSpacing.ExtraSmall,
+                    ),
+                )
             }
         }
     }
@@ -167,15 +179,16 @@ internal fun NowPlayingScreen(
 private fun StatusPill(label: String, active: Boolean) {
     val colors = MaterialTheme.colorScheme
     HowlGlass(
-        shape = RoundedCornerShape(50),
+        shape = CircleShape,
         tint = if (active) colors.primaryContainer.copy(alpha = 0.9f) else colors.surface.copy(alpha = 0.7f),
         contentColor = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
-        elevation = 2.dp,
+        elevation = 0.dp,
     ) {
         Text(
             label,
-            modifier = Modifier.padding(horizontal = HowlSpacing.Medium, vertical = HowlSpacing.Small),
-            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.widthIn(max = 112.dp).padding(horizontal = HowlSpacing.Small, vertical = HowlSpacing.ExtraSmall),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
             color = if (active) colors.primary else colors.onSurfaceVariant,
         )
     }
@@ -189,78 +202,67 @@ private fun TransportRow(
     onSkipForward: () -> Unit,
     onCycleRepeat: () -> Unit,
     onToggleShuffle: () -> Unit,
-    onVisualizer: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(HowlSpacing.Medium),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Large),
-            verticalAlignment = Alignment.CenterVertically,
+        HowlIconButton(
+            label = if (playback.shuffleEnabled) "Disable shuffle" else "Enable shuffle",
+            onClick = onToggleShuffle,
+            enabled = playback.canSetShuffle,
+            active = playback.shuffleEnabled,
+        ) { ShuffleGlyph() }
+        HowlIconButton(
+            label = if (playback.hasPreviousTrack) "Previous track" else "Skip back 5 seconds",
+            onClick = onSkipBack,
+            enabled = playback.canSkipBack,
         ) {
-            HowlIconButton(
-                label = if (playback.hasPreviousTrack) "Previous track" else "Skip back 5 seconds",
-                onClick = onSkipBack,
-                enabled = playback.canSkipBack,
-            ) {
-                if (playback.hasPreviousTrack) {
-                    SkipBackGlyph()
-                } else {
-                    Text(
-                        "−5 s",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.clearAndSetSemantics {},
-                    )
-                }
-            }
-            HowlIconButton(
-                label = if (playback.playRequested) "Pause" else "Play",
-                onClick = onToggle,
-                modifier = Modifier.size(68.dp),
-                enabled = playback.canToggle,
-                primary = true,
-            ) { PlayPauseGlyph(playback.playRequested, Modifier.size(30.dp)) }
-            HowlIconButton(
-                label = if (playback.hasNextTrack) "Next track" else "Skip forward 15 seconds",
-                onClick = onSkipForward,
-                enabled = playback.canSkipForward,
-            ) {
-                if (playback.hasNextTrack) {
-                    SkipForwardGlyph()
-                } else {
-                    Text(
-                        "+15 s",
-                        style = MaterialTheme.typography.labelMedium,
-                        modifier = Modifier.clearAndSetSemantics {},
-                    )
-                }
+            if (playback.hasPreviousTrack) {
+                SkipBackGlyph()
+            } else {
+                Text(
+                    "−5 s",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
             }
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
-            verticalAlignment = Alignment.CenterVertically,
+        HowlIconButton(
+            label = if (playback.playRequested) "Pause" else "Play",
+            onClick = onToggle,
+            modifier = Modifier.size(56.dp),
+            enabled = playback.canToggle,
+            primary = true,
+            shape = CircleShape,
+        ) { PlayPauseGlyph(playback.playRequested, Modifier.size(26.dp)) }
+        HowlIconButton(
+            label = if (playback.hasNextTrack) "Next track" else "Skip forward 15 seconds",
+            onClick = onSkipForward,
+            enabled = playback.canSkipForward,
         ) {
-            HowlIconButton(
-                label = if (playback.shuffleEnabled) "Disable shuffle" else "Enable shuffle",
-                onClick = onToggleShuffle,
-                enabled = playback.canSetShuffle,
-                active = playback.shuffleEnabled,
-            ) { ShuffleGlyph() }
-            HowlButton("Visualizer", onVisualizer, Modifier.weight(1f), primary = false)
-            HowlIconButton(
-                label = when (playback.repeatMode) {
-                    RepeatUiMode.Off -> "Repeat off"
-                    RepeatUiMode.All -> "Repeat all"
-                    RepeatUiMode.One -> "Repeat one"
-                },
-                onClick = onCycleRepeat,
-                enabled = playback.canSetRepeat,
-                active = playback.repeatMode != RepeatUiMode.Off,
-            ) { RepeatGlyph(playback.repeatMode) }
+            if (playback.hasNextTrack) {
+                SkipForwardGlyph()
+            } else {
+                Text(
+                    "+15 s",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
         }
+        HowlIconButton(
+            label = when (playback.repeatMode) {
+                RepeatUiMode.Off -> "Repeat off"
+                RepeatUiMode.All -> "Repeat all"
+                RepeatUiMode.One -> "Repeat one"
+            },
+            onClick = onCycleRepeat,
+            enabled = playback.canSetRepeat,
+            active = playback.repeatMode != RepeatUiMode.Off,
+        ) { RepeatGlyph(playback.repeatMode) }
     }
 }
 
@@ -272,12 +274,14 @@ private fun NowPlayingArtwork(
     onArtworkColor: (Color?) -> Unit,
 ) {
     val reduceMotion = LocalMotionMode.current != MotionMode.Full
-    val shape = MaterialTheme.shapes.large
+    val shape = MaterialTheme.shapes.extraLarge
     val colors = MaterialTheme.colorScheme
+    val drift = silkDrift()
     val spin = if (!reduceMotion && playing) OrbitSpin() else 18f
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val artworkSize = maxWidth.coerceAtMost(sizeLimit)
-        Box(Modifier.size(artworkSize + 96.dp), contentAlignment = Alignment.Center) {
+        val halo = 36.dp
+        val artworkSize = (maxWidth - halo).coerceAtMost(sizeLimit)
+        Box(Modifier.size(artworkSize + halo), contentAlignment = Alignment.Center) {
             Canvas(Modifier.fillMaxSize().clearAndSetSemantics {}) {
                 drawGlassOrbit(spin, colors.primary, colors.secondary, colors.tertiary, colors.surfaceContainerLowest)
             }
@@ -294,10 +298,15 @@ private fun NowPlayingArtwork(
                 else Crossfade(uri, animationSpec = HowlMotion.fade(), label = "Artwork", content = cover)
                 Box(
                     Modifier.fillMaxSize().drawWithCache {
-                        val gloss = Brush.verticalGradient(
-                            0f to colors.onSurface.copy(alpha = 0.16f),
-                            0.28f to Color.Transparent,
-                            1f to colors.background.copy(alpha = 0.18f),
+                        val band = (0.28f + drift * 0.22f).coerceIn(0.2f, 0.72f)
+                        val gloss = Brush.linearGradient(
+                            0f to Color.Transparent,
+                            band - 0.12f to colors.onSurface.copy(alpha = 0.04f),
+                            band to HowlPalette.Neutral.copy(alpha = 0.20f),
+                            (band + 0.14f).coerceAtMost(0.92f) to Color.Transparent,
+                            1f to colors.background.copy(alpha = 0.20f),
+                            start = Offset(size.width * (drift - 0.45f), 0f),
+                            end = Offset(size.width * (drift + 0.2f), size.height),
                         )
                         onDrawBehind { drawRect(gloss) }
                     },
@@ -364,12 +373,19 @@ private fun PlaybackProgress(
     val elapsed = playbackTime(shownPosition)
     val total = if (duration > 0) playbackTime(duration) else "–:––"
 
-    Column {
+    val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
+    ) {
+        Text(elapsed, style = style, color = color)
         HowlSlider(
             label = "Playback position",
             value = if (duration > 0) (shownPosition.toDouble() / duration).toFloat() else 0f,
             enabled = canSeek,
-            modifier = Modifier.fillMaxWidth().semantics {
+            modifier = Modifier.weight(1f).semantics {
                 stateDescription = if (duration > 0) "$elapsed of $total" else "Duration unavailable"
             },
             onValueChange = { fraction -> scrubPosition = (fraction.toDouble() * duration).roundToLong() },
@@ -379,12 +395,7 @@ private fun PlaybackProgress(
                 if (canSeek && target != null) onSeek(mediaId, target)
             },
         )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
-            val color = MaterialTheme.colorScheme.onSurfaceVariant
-            Text(elapsed, style = style, color = color)
-            Text(total, style = style, color = color)
-        }
+        Text(total, style = style, color = color)
     }
 }
 

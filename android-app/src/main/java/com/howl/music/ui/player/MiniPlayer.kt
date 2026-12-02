@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,17 +78,15 @@ internal fun MiniPlayer(
     }
     HowlGlass(
         modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.extraLarge,
         tint = colors.surface.copy(alpha = 0.82f),
         frost = true,
-        elevation = 16.dp,
+        elevation = 8.dp,
     ) {
-        Column(Modifier.padding(bottom = HowlSpacing.ExtraSmall)) {
+        Column(Modifier.padding(bottom = 2.dp)) {
             MiniProgress(playback, readPositionMs)
             BoxWithConstraints(
-                Modifier.fillMaxWidth().padding(
-                    horizontal = HowlSpacing.Medium, vertical = HowlSpacing.ExtraSmall,
-                ),
+                Modifier.fillMaxWidth().padding(horizontal = HowlSpacing.Small, vertical = 2.dp),
             ) {
                 val showSkip = playback.canSkipForward && maxWidth >= 290.dp &&
                     LocalDensity.current.fontScale < 1.4f
@@ -99,12 +98,12 @@ internal fun MiniPlayer(
                     Row(
                         modifier = Modifier.weight(1f).heightIn(min = HowlSpacing.TouchTarget)
                             .clickable(role = Role.Button, onClickLabel = "Open Now Playing", onClick = onExpand),
-                        horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Medium),
+                        horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AlbumArt(
                             playback.artworkTrackUri,
-                            40.dp,
+                            36.dp,
                             Modifier.clip(MaterialTheme.shapes.small),
                         )
                         Column(Modifier.weight(1f)) {
@@ -166,8 +165,9 @@ private fun MiniProgress(playback: PlaybackUiState, readPositionMs: () -> Long) 
     val colors = MaterialTheme.colorScheme
     val fraction = (position.toFloat() / duration).coerceIn(0f, 1f)
     val active = playback.canSeek || playback.isPlaying
+    val ink = if (active) colors.primary else colors.outline
     Box(
-        Modifier.fillMaxWidth().height(18.dp).padding(
+        Modifier.fillMaxWidth().height(14.dp).padding(
             start = HowlSpacing.Medium, top = HowlSpacing.Small, end = HowlSpacing.Medium,
         ),
     ) {
@@ -180,12 +180,14 @@ private fun MiniProgress(playback: PlaybackUiState, readPositionMs: () -> Long) 
             Box(
                 Modifier.align(Alignment.CenterStart).fillMaxWidth(fraction).height(4.dp)
                     .clip(CircleShape)
-                    .background(if (active) colors.primary else colors.outline),
+                    .background(
+                        Brush.horizontalGradient(listOf(ink.copy(alpha = 0.72f), ink)),
+                    ),
             )
             Box(Modifier.align(Alignment.CenterStart).fillMaxWidth(fraction).height(4.dp)) {
                 Box(
-                    Modifier.align(Alignment.CenterEnd).size(10.dp)
-                        .background(if (active) colors.primary else colors.outline, CircleShape),
+                    Modifier.align(Alignment.CenterEnd).size(8.dp)
+                        .background(ink, CircleShape),
                 )
             }
         }
