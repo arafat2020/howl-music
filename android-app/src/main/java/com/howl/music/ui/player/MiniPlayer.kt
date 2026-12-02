@@ -7,12 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,22 +77,23 @@ internal fun MiniPlayer(
         playback.upcomingCount > 0 -> "${playback.upcomingCount} up next"
         else -> playback.status
     }
+    val bar = HowlSpacing.TouchTarget + HowlSpacing.Small
     HowlGlass(
-        modifier = modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
+        modifier = modifier.fillMaxWidth().height(bar),
+        shape = CircleShape,
         tint = colors.surface.copy(alpha = 0.82f),
         frost = true,
-        elevation = 8.dp,
+        elevation = 0.dp,
     ) {
-        Column(Modifier.padding(bottom = 2.dp)) {
-            MiniProgress(playback, readPositionMs)
+        Box(Modifier.fillMaxSize()) {
+            MiniProgress(playback, readPositionMs, Modifier.align(Alignment.TopCenter))
             BoxWithConstraints(
-                Modifier.fillMaxWidth().padding(horizontal = HowlSpacing.Small, vertical = 2.dp),
+                Modifier.fillMaxSize().padding(start = HowlSpacing.Small, end = HowlSpacing.ExtraSmall),
             ) {
                 val showSkip = playback.canSkipForward && maxWidth >= 290.dp &&
                     LocalDensity.current.fontScale < 1.4f
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxSize(),
                     horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -136,6 +138,7 @@ internal fun MiniPlayer(
                         onClick = onToggle,
                         enabled = playback.canToggle,
                         primary = true,
+                        shape = CircleShape,
                     ) {
                         PlayPauseGlyph(playback.playRequested)
                     }
@@ -146,7 +149,11 @@ internal fun MiniPlayer(
 }
 
 @Composable
-private fun MiniProgress(playback: PlaybackUiState, readPositionMs: () -> Long) {
+private fun MiniProgress(
+    playback: PlaybackUiState,
+    readPositionMs: () -> Long,
+    modifier: Modifier = Modifier,
+) {
     val owner = LocalLifecycleOwner.current
     val readPosition by rememberUpdatedState(readPositionMs)
     val position by produceState(playback.positionMs, playback.mediaId, playback.isPlaying, owner) {
@@ -167,8 +174,8 @@ private fun MiniProgress(playback: PlaybackUiState, readPositionMs: () -> Long) 
     val active = playback.canSeek || playback.isPlaying
     val ink = if (active) colors.primary else colors.outline
     Box(
-        Modifier.fillMaxWidth().height(14.dp).padding(
-            start = HowlSpacing.Medium, top = HowlSpacing.Small, end = HowlSpacing.Medium,
+        modifier.fillMaxWidth().height(10.dp).padding(
+            start = HowlSpacing.Medium, top = HowlSpacing.ExtraSmall, end = HowlSpacing.Medium,
         ),
     ) {
         Box(
