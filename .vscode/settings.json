@@ -1,42 +1,23 @@
 {
-  // Help Cursor / fwcd.kotlin resolve Android + AndroidX classpath.
-  "kotlin.java.home": "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home",
-  "kotlin.compiler.jvm.target": "17",
-  "kotlin.languageServer.enabled": true,
-  "kotlin.scripts.enabled": false,
-  "kotlin.trace.server": "messages",
-
-  "java.jdt.ls.java.home": "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home",
-  "java.configuration.runtimes": [
-    {
-      "name": "JavaSE-17",
-      "path": "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home",
-      "default": true
-    }
-  ],
-  "java.import.gradle.enabled": true,
-  "java.import.gradle.java.home": "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home",
-  "java.import.gradle.user.home": "/Volumes/2TB/gradle-home",
-  "java.import.gradle.wrapper.enabled": true,
-
-  // Cursor GUI apps often miss shell exports; pin them for terminals + tooling.
-  "terminal.integrated.env.osx": {
-    "JAVA_HOME": "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home",
-    "ANDROID_HOME": "/opt/homebrew/share/android-commandlinetools",
-    "ANDROID_SDK_ROOT": "/opt/homebrew/share/android-commandlinetools",
-    "GRADLE_USER_HOME": "/Volumes/2TB/gradle-home"
+  "search.exclude": {
+    "**/.sst": true
   },
-
-  // C/C++ IntelliSense: Android NDK compile DB (Oboe + __ANDROID__).
-  // Keep Android-NDK as the active config when editing audio-android sources.
-  "C_Cpp.default.compileCommands": "${workspaceFolder}/audio-bridge/.cxx/tools/debug/arm64-v8a/compile_commands.json",
-  "C_Cpp.default.cppStandard": "c++20",
-  "C_Cpp.default.configurationProvider": "",
-  "C_Cpp.default.includePath": [
-    "${workspaceFolder}/native/audio-engine/include",
-    "${workspaceFolder}/native/audio-android/include"
-  ],
-  "C_Cpp.autoAddFileAssociations": false,
-  "cmake.configureOnOpen": false,
-  "cmake.sourceDirectory": "${workspaceFolder}/native"
+  "task.allowAutomaticTasks": true,
+  "typescript.tsserver.experimental.enableProjectDiagnostics": true,
+  "editor.defaultFormatter": "esbenp.prettier-vscode",
+  "typescript.preferences.importModuleSpecifier": "relative",
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "debug.openDebug": "neverOpen",
+  "problems.autoReveal": true,
+  "terminal.integrated.hideOnStartup": "always",
+  "terminal.integrated.defaultProfile.windows": "Command Prompt",
+  "terminal.integrated.inheritEnv": false,
+  "jestrunner.configPath": "jest.unit.config.cjs",
+  "compile-hero.disable-compile-files-on-did-save-code": true,
+  "tasks": {
+    "label": "lint on open",
+    "type": "shell",
+    "command": "npm run lint",
+    "runOn": "folderOpen"
+  }
 }
