@@ -47,6 +47,7 @@ import com.howl.music.ui.components.HowlButton
 import com.howl.music.ui.components.HowlIconButton
 import com.howl.music.ui.components.HowlListRow
 import com.howl.music.ui.components.HowlSlider
+import com.howl.music.ui.theme.HowlGlass
 import com.howl.music.ui.theme.HowlPalette
 import com.howl.music.ui.theme.HowlSpacing
 import com.howl.music.ui.theme.HowlTheme
@@ -192,7 +193,10 @@ private fun ComponentGallery(
 
 @Composable
 private fun GallerySection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.large) {
+    HowlGlass(
+        tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
+        frost = true,
+    ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(HowlSpacing.Large),
             verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small),

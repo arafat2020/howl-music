@@ -3,6 +3,7 @@ package com.howl.music.ui.theme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 internal object HowlPalette {
     val Canvas = Color(0xFF101014)
@@ -10,6 +11,12 @@ internal object HowlPalette {
     val Purple = Color(0xFFB65CFF)
     val Orange = Color(0xFFFF6B47)
     val Neutral = Color(0xFFE9E5DC)
+
+    /** Soft highlights mixed from the five inks above. */
+    val LimeSilk = lerp(Lime, Neutral, 0.48f)
+    val PurpleSilk = lerp(Purple, Neutral, 0.34f)
+    val OrangeSilk = lerp(Orange, Neutral, 0.30f)
+    val VioletInk = lerp(Canvas, Purple, 0.28f)
 }
 
 internal val howlDarkColors = darkColorScheme(
@@ -25,19 +32,19 @@ internal val howlDarkColors = darkColorScheme(
     onTertiary = HowlPalette.Canvas,
     tertiaryContainer = Color(0xFF51281E),
     onTertiaryContainer = Color(0xFFFFDACE),
-    background = HowlPalette.Canvas,
+    background = Color(0xFF15141A),
     onBackground = HowlPalette.Neutral,
-    surface = Color(0xFF19191F),
+    surface = Color(0xFF1E1C24),
     onSurface = HowlPalette.Neutral,
-    surfaceVariant = Color(0xFF292932),
-    onSurfaceVariant = Color(0xFFBEBBC4),
-    surfaceContainerLowest = Color(0xFF0D0D11),
-    surfaceContainerLow = Color(0xFF16161C),
-    surfaceContainer = Color(0xFF202027),
-    surfaceContainerHigh = Color(0xFF292932),
-    surfaceContainerHighest = Color(0xFF33333D),
+    surfaceVariant = Color(0xFF2C2935),
+    onSurfaceVariant = Color(0xFFC7C0CB),
+    surfaceContainerLowest = Color(0xFF121117),
+    surfaceContainerLow = Color(0xFF1B1921),
+    surfaceContainer = Color(0xFF24212C),
+    surfaceContainerHigh = Color(0xFF2C2935),
+    surfaceContainerHighest = Color(0xFF383442),
     outline = Color(0xFF85828C),
-    outlineVariant = Color(0xFF44434D),
+    outlineVariant = Color(0xFF484253),
     error = Color(0xFFFFB4AB),
     onError = Color(0xFF4E1110),
 )

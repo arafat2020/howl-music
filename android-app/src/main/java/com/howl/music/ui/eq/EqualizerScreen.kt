@@ -68,6 +68,7 @@ import com.howl.music.media.PlaybackEqualizer
 import com.howl.music.media.PlaybackOutputDiagnostics
 import com.howl.music.ui.components.HowlButton
 import com.howl.music.ui.components.HowlSlider
+import com.howl.music.ui.theme.HowlGlass
 import com.howl.music.ui.theme.HowlSpacing
 import kotlinx.coroutines.delay
 import kotlin.math.log10
@@ -157,7 +158,11 @@ internal fun EqualizerScreen(
             state.error?.let { Text(it, color = colors.error) }
         }
         item {
-            Surface(color = colors.surfaceContainer, shape = MaterialTheme.shapes.large) {
+            HowlGlass(
+                tint = colors.surface.copy(alpha = 0.88f),
+                frost = true,
+                elevation = 8.dp,
+            ) {
                 GraphicResponse(chartSettings, streamRate, state.applying, previewBand != null)
             }
         }
@@ -169,7 +174,11 @@ internal fun EqualizerScreen(
             }
         }
         items(2) { bank ->
-            Surface(color = colors.surfaceContainer, shape = MaterialTheme.shapes.large) {
+            HowlGlass(
+                tint = colors.surface.copy(alpha = 0.86f),
+                frost = true,
+                elevation = 8.dp,
+            ) {
                 Column(
                     Modifier.fillMaxWidth().padding(HowlSpacing.Small),
                     verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
@@ -194,7 +203,11 @@ internal fun EqualizerScreen(
             }
         }
         item {
-            Surface(color = colors.surfaceContainerLow, shape = MaterialTheme.shapes.large) {
+            HowlGlass(
+                tint = colors.surface.copy(alpha = 0.8f),
+                frost = true,
+                elevation = 6.dp,
+            ) {
                 Column(
                     Modifier.fillMaxWidth().padding(HowlSpacing.Medium),
                     verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
