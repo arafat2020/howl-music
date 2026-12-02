@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -15,7 +16,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +39,7 @@ import androidx.compose.ui.zIndex
 import com.howl.music.media.PlaybackQueue.Action
 import com.howl.music.ui.components.AlbumArt
 import com.howl.music.ui.components.HowlButton
+import com.howl.music.ui.theme.HowlGlass
 import com.howl.music.ui.theme.HowlSpacing
 import com.howl.music.ui.theme.LocalMotionMode
 import com.howl.music.ui.theme.MotionMode
@@ -100,7 +101,12 @@ internal fun QueueScreen(state: QueueUiState, onBack: () -> Unit, onEdit: (Actio
         }
         state.current?.let { track ->
             item(key = "current") {
-                Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.primaryContainer) {
+                HowlGlass(
+                    shape = MaterialTheme.shapes.large,
+                    tint = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.92f),
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    frost = true,
+                ) {
                     QueueRow(track, null, state.canEdit, onAction = { onEdit(it, track.id, "") })
                 }
             }
@@ -109,19 +115,33 @@ internal fun QueueScreen(state: QueueUiState, onBack: () -> Unit, onEdit: (Actio
             Text("Up next", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         }
         if (state.upcoming.isEmpty()) {
-            item(key = "empty") { Text("No upcoming tracks", color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item(key = "empty") {
+                HowlGlass(
+                    modifier = Modifier.fillMaxWidth(),
+                    tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                ) {
+                    Text(
+                        "No upcoming tracks",
+                        Modifier.padding(HowlSpacing.Large),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
         itemsIndexed(state.upcoming, key = { _, track -> track.id }) { index, track ->
             val dragging = draggedId == track.id
-            Surface(
+            val colors = MaterialTheme.colorScheme
+            HowlGlass(
                 modifier = Modifier.zIndex(if (dragging) 1f else 0f)
                     .graphicsLayer { translationY = if (dragging && fullMotion) dragOffset else 0f },
                 shape = MaterialTheme.shapes.large,
-                color = when {
-                    !fullMotion && targetId == track.id -> MaterialTheme.colorScheme.primaryContainer
-                    dragging && !fullMotion -> MaterialTheme.colorScheme.surfaceContainerHighest
-                    else -> MaterialTheme.colorScheme.surfaceContainer
+                tint = when {
+                    !fullMotion && targetId == track.id -> colors.primaryContainer.copy(alpha = 0.92f)
+                    dragging && !fullMotion -> colors.surfaceContainerHighest.copy(alpha = 0.94f)
+                    else -> colors.surface.copy(alpha = 0.78f)
                 },
+                contentColor = if (!fullMotion && targetId == track.id) colors.onPrimaryContainer else colors.onSurface,
+                elevation = if (dragging) 12.dp else 4.dp,
             ) {
                 QueueRow(
                     track = track,
