@@ -45,14 +45,14 @@ fun HowlListRow(
         shape = MaterialTheme.shapes.medium,
         tint = background,
         contentColor = foreground,
-        elevation = if (selected) 6.dp else 3.dp,
+        elevation = if (selected) 4.dp else 1.dp,
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = HowlSpacing.TouchTarget)
                 .clickable(enabled = enabled, onClick = onClick)
-                .padding(horizontal = HowlSpacing.Large, vertical = HowlSpacing.Medium),
+                .padding(horizontal = HowlSpacing.Small, vertical = HowlSpacing.ExtraSmall),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {

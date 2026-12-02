@@ -23,8 +23,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +68,8 @@ import com.howl.music.R
 import com.howl.music.bridge.AnalysisSnapshot
 import com.howl.music.data.artwork.ArtworkRepository
 import com.howl.music.ui.components.HowlButton
+import com.howl.music.ui.components.HowlIconButton
+import com.howl.music.ui.player.BackGlyph
 import com.howl.music.ui.player.PlaybackUiState
 import com.howl.music.ui.theme.HowlGlass
 import com.howl.music.ui.theme.HowlPalette
@@ -162,27 +166,30 @@ private fun VisualizerBody(
 ) {
     var style by rememberSaveable { mutableStateOf(Style.Pulse) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val visualHeight = (maxHeight * 0.52f).coerceIn(220.dp, 520.dp)
+        val visualHeight = (maxHeight * 0.62f).coerceIn(240.dp, 560.dp)
+        val colors = MaterialTheme.colorScheme
         Column(
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(HowlSpacing.Screen),
-            verticalArrangement = Arrangement.spacedBy(HowlSpacing.Large),
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(horizontal = HowlSpacing.Screen, vertical = HowlSpacing.Small),
+            verticalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Large),
+                horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                HowlButton("Back", onBack, primary = false)
+                HowlIconButton("Back", onBack) { BackGlyph() }
                 Text(
                     "Visualizer",
-                    style = MaterialTheme.typography.headlineMedium,
+                    style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.semantics { heading() },
                 )
             }
             HowlGlass(
                 modifier = Modifier.fillMaxWidth().height(visualHeight),
-                tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.42f),
-                elevation = 16.dp,
+                shape = MaterialTheme.shapes.extraLarge,
+                tint = colors.surface.copy(alpha = 0.42f),
+                elevation = 8.dp,
             ) {
                 if (style == Style.Pulse) {
                     WolfRing(palette, levels, live, Modifier.fillMaxSize())
@@ -190,37 +197,52 @@ private fun VisualizerBody(
                     LevelBars(palette, levels, Modifier.fillMaxSize())
                 }
             }
-            Column(verticalArrangement = Arrangement.spacedBy(HowlSpacing.ExtraSmall)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     playback.title ?: "Nothing playing",
-                    style = MaterialTheme.typography.headlineSmall,
-                    maxLines = 2,
+                    style = MaterialTheme.typography.titleLarge,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 playback.artist?.takeIf { it.isNotBlank() }?.let {
-                    Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(it, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (reducedMotion) {
-                    Text("Reduced motion", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Reduced motion", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 } else if (!playback.isPlaying) {
-                    Text(playback.status, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(playback.status, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
             }
             HowlGlass(
                 modifier = Modifier.fillMaxWidth(),
-                tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.78f),
+                shape = MaterialTheme.shapes.extraLarge,
+                tint = colors.surface.copy(alpha = 0.78f),
                 frost = true,
             ) {
                 Row(
-                    Modifier.fillMaxWidth().selectableGroup().padding(HowlSpacing.Small),
+                    Modifier.fillMaxWidth().selectableGroup().padding(HowlSpacing.ExtraSmall),
                     horizontalArrangement = Arrangement.spacedBy(HowlSpacing.Small),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Style.entries.forEach { choice ->
+                        val selected = style == choice
                         FilterChip(
-                            selected = style == choice,
+                            selected = selected,
                             onClick = { style = choice },
                             label = { Text(choice.name) },
+                            shape = CircleShape,
+                            colors = FilterChipDefaults.filterChipColors(
+                                containerColor = Color.Transparent,
+                                labelColor = colors.onSurfaceVariant,
+                                selectedContainerColor = colors.primaryContainer,
+                                selectedLabelColor = colors.onPrimaryContainer,
+                            ),
+                            border = FilterChipDefaults.filterChipBorder(
+                                enabled = true,
+                                selected = selected,
+                                borderColor = colors.outlineVariant.copy(alpha = 0.7f),
+                                selectedBorderColor = colors.primary.copy(alpha = 0.45f),
+                            ),
                         )
                     }
                     HowlButton(
@@ -375,14 +397,21 @@ private fun DrawScope.drawGlassRing(
 private fun LevelBars(palette: RingPalette, levels: VisualizerLevels, modifier: Modifier) {
     val track = MaterialTheme.colorScheme.outlineVariant
     Canvas(modifier.clip(MaterialTheme.shapes.extraLarge)) {
-        val width = size.width * 0.7f
-        val height = size.minDimension * 0.045f
+        val width = size.width * 0.78f
+        val height = size.minDimension * 0.07f
         val left = (size.width - width) / 2
-        val shape = CornerRadius(height / 2)
-        drawRoundRect(track, Offset(left, center.y - height * 1.7f), Size(width, height), shape)
-        drawRoundRect(track, Offset(left, center.y + height * 0.7f), Size(width, height), shape)
-        drawRoundRect(palette.glow, Offset(left, center.y - height * 1.7f), Size(width * levels.peak, height), shape)
-        drawRoundRect(palette.mid, Offset(left, center.y + height * 0.7f), Size(width * levels.rms, height), shape)
+        val shape = CornerRadius(height)
+        val peakTop = Offset(left, center.y - height * 1.35f)
+        val rmsTop = Offset(left, center.y + height * 0.45f)
+        drawRoundRect(track, peakTop, Size(width, height), shape)
+        drawRoundRect(track, rmsTop, Size(width, height), shape)
+        val peakSize = Size(width * levels.peak, height)
+        val rmsSize = Size(width * levels.rms, height)
+        drawRoundRect(palette.glow, peakTop, peakSize, shape)
+        drawRoundRect(palette.mid, rmsTop, rmsSize, shape)
+        val sheen = HowlPalette.Neutral.copy(alpha = 0.28f)
+        drawRoundRect(sheen, peakTop, Size(peakSize.width, height * 0.42f), CornerRadius(height))
+        drawRoundRect(sheen, rmsTop, Size(rmsSize.width, height * 0.42f), CornerRadius(height))
     }
 }
 

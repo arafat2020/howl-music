@@ -3,6 +3,7 @@ package com.howl.music.ui.theme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 
 internal object HowlPalette {
     val Canvas = Color(0xFF101014)
@@ -10,6 +11,12 @@ internal object HowlPalette {
     val Purple = Color(0xFFB65CFF)
     val Orange = Color(0xFFFF6B47)
     val Neutral = Color(0xFFE9E5DC)
+
+    /** Soft highlights mixed from the five inks above. */
+    val LimeSilk = lerp(Lime, Neutral, 0.48f)
+    val PurpleSilk = lerp(Purple, Neutral, 0.34f)
+    val OrangeSilk = lerp(Orange, Neutral, 0.30f)
+    val VioletInk = lerp(Canvas, Purple, 0.28f)
 }
 
 internal val howlDarkColors = darkColorScheme(

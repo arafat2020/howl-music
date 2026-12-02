@@ -1,45 +1,43 @@
 package com.howl.music.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.howl.music.ui.theme.HowlMotion
 import com.howl.music.ui.theme.HowlSpacing
+import com.howl.music.ui.theme.howlLayers
 import com.howl.music.ui.theme.LocalMotionMode
 import com.howl.music.ui.theme.MotionMode
 
@@ -54,41 +52,49 @@ fun HowlButton(
     val tone = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
     val interaction = remember { MutableInteractionSource() }
-    val gloss = if (primary) lerp(tone.primary, tone.onPrimaryContainer, 0.72f) else tone.onSurface
-    Button(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = HowlSpacing.TouchTarget).clip(shape).drawWithCache {
-            val sheen = Brush.verticalGradient(
-                0f to gloss.copy(alpha = if (primary) 0.42f else 0.16f),
-                0.48f to Color.Transparent,
+    val fill = when {
+        !enabled -> tone.surfaceVariant.copy(alpha = 0.55f)
+        primary -> tone.primary
+        else -> tone.surface.copy(alpha = 0.74f)
+    }
+    val ink = when {
+        !enabled -> tone.onSurfaceVariant.copy(alpha = 0.72f)
+        primary -> tone.onPrimary
+        else -> tone.onSurface
+    }
+    Box(
+        modifier
+            .heightIn(min = HowlSpacing.TouchTarget)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
             )
-            onDrawWithContent {
-                drawContent()
-                if (enabled) drawRect(sheen, size = Size(size.width, size.height * 0.5f))
-            }
-        },
-        enabled = enabled,
-        shape = shape,
-        interactionSource = interaction,
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (primary) tone.primary else tone.surface.copy(alpha = 0.74f),
-            contentColor = if (primary) tone.onPrimary else tone.onSurface,
-            disabledContainerColor = tone.surfaceVariant.copy(alpha = 0.55f),
-            disabledContentColor = tone.onSurfaceVariant.copy(alpha = 0.72f),
-        ),
-        border = if (enabled) BorderStroke(
-            1.dp,
-            if (primary) tone.onPrimaryContainer.copy(alpha = 0.45f) else tone.outlineVariant.copy(alpha = 0.85f),
-        ) else null,
-        elevation = ButtonDefaults.buttonElevation(
-            defaultElevation = if (primary) 4.dp else 1.dp,
-            pressedElevation = 1.dp,
-            disabledElevation = 0.dp,
-        ),
+            .howlLayers(
+                shape = shape,
+                fill = Brush.verticalGradient(listOf(fill, fill)),
+                sheen = null,
+                border = if (enabled) {
+                    Brush.linearGradient(
+                        listOf(
+                            if (primary) tone.onPrimaryContainer.copy(alpha = 0.55f)
+                            else tone.outlineVariant.copy(alpha = 0.9f),
+                            if (primary) tone.onPrimaryContainer.copy(alpha = 0.28f)
+                            else tone.outlineVariant.copy(alpha = 0.55f),
+                        ),
+                    )
+                } else {
+                    null
+                },
+                borderWidth = 1.dp,
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
         PressFeedback(interaction) {
-            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Text(label, color = ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -101,57 +107,52 @@ fun HowlIconButton(
     enabled: Boolean = true,
     active: Boolean = false,
     primary: Boolean = false,
+    shape: Shape? = null,
     icon: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val tone = MaterialTheme.colorScheme
-    val colors = when {
-        primary -> IconButtonDefaults.filledIconButtonColors(
-            containerColor = tone.primary,
-            contentColor = tone.onPrimary,
-            disabledContainerColor = tone.surfaceVariant.copy(alpha = 0.55f),
-            disabledContentColor = tone.onSurfaceVariant.copy(alpha = 0.72f),
-        )
-        active -> IconButtonDefaults.filledIconButtonColors(
-            containerColor = tone.secondaryContainer,
-            contentColor = tone.onSecondaryContainer,
-            disabledContainerColor = tone.surfaceVariant.copy(alpha = 0.55f),
-            disabledContentColor = tone.onSurfaceVariant.copy(alpha = 0.72f),
-        )
-        else -> IconButtonDefaults.filledIconButtonColors(
-            containerColor = tone.surface.copy(alpha = 0.74f),
-            contentColor = tone.onSurface,
-            disabledContainerColor = tone.surfaceVariant.copy(alpha = 0.55f),
-            disabledContentColor = tone.onSurfaceVariant.copy(alpha = 0.72f),
-        )
+    val fill = when {
+        !enabled -> tone.surfaceVariant.copy(alpha = 0.55f)
+        primary -> tone.primary
+        active -> tone.secondaryContainer
+        else -> tone.surface.copy(alpha = 0.74f)
     }
-    val gloss = when {
-        primary -> lerp(tone.primary, tone.onPrimaryContainer, 0.7f)
+    val ink = when {
+        !enabled -> tone.onSurfaceVariant.copy(alpha = 0.72f)
+        primary -> tone.onPrimary
         active -> tone.onSecondaryContainer
         else -> tone.onSurface
     }
-    val shape = MaterialTheme.shapes.medium
-    FilledIconButton(
-        onClick = onClick,
-        modifier = modifier.size(HowlSpacing.TouchTarget)
+    val resolvedShape = shape ?: MaterialTheme.shapes.medium
+    Box(
+        modifier
+            .size(HowlSpacing.TouchTarget)
             .semantics { contentDescription = label }
-            .clip(shape)
-            .drawWithCache {
-                val sheen = Brush.verticalGradient(
-                    0f to gloss.copy(alpha = if (primary) 0.45f else 0.16f),
-                    0.42f to Color.Transparent,
-                )
-                onDrawWithContent {
-                    drawContent()
-                    if (enabled) drawRect(sheen, size = Size(size.width, size.height * 0.46f))
-                }
-            },
-        enabled = enabled,
-        shape = shape,
-        colors = colors,
-        interactionSource = interaction,
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .howlLayers(
+                shape = resolvedShape,
+                fill = Brush.linearGradient(listOf(fill, fill)),
+                sheen = null,
+                border = if (enabled) {
+                    val edge = if (primary) tone.onPrimary.copy(alpha = 0.55f) else tone.outlineVariant.copy(alpha = 0.85f)
+                    Brush.linearGradient(listOf(edge, edge.copy(alpha = edge.alpha * 0.65f)))
+                } else {
+                    null
+                },
+                borderWidth = 1.dp,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        PressFeedback(interaction, icon)
+        CompositionLocalProvider(LocalContentColor provides ink) {
+            PressFeedback(interaction, icon)
+        }
     }
 }
 
@@ -206,23 +207,27 @@ fun HowlSlider(
         onValueChangeFinished = onValueChangeFinished,
         thumb = {
             Box(
-                Modifier.size(width = 6.dp, height = 26.dp)
-                    .background(
-                        Brush.verticalGradient(listOf(lerp(accent, colors.onPrimaryContainer, 0.55f), accent)),
-                        MaterialTheme.shapes.extraSmall,
-                    ),
+                Modifier.size(16.dp).drawWithCache {
+                    val bead = Brush.radialGradient(
+                        listOf(lerp(accent, colors.onPrimaryContainer, 0.62f), accent),
+                        center = Offset(size.width * 0.36f, size.height * 0.30f),
+                        radius = size.minDimension,
+                    )
+                    onDrawBehind { drawCircle(bead) }
+                },
             )
         },
         track = { state ->
-            Canvas(Modifier.fillMaxWidth().height(24.dp)) {
+            Canvas(Modifier.fillMaxWidth().height(20.dp)) {
                 val neutral = size.width * fraction(reference ?: range.start)
                 val position = size.width * fraction(state.value)
                 val y = center.y
+                val weight = 5.dp.toPx()
                 drawLine(
                     trackColor,
                     Offset(0f, y),
                     Offset(size.width, y),
-                    strokeWidth = 4.dp.toPx(),
+                    strokeWidth = weight,
                     cap = StrokeCap.Round,
                 )
                 if (reference != null) {
@@ -234,11 +239,18 @@ fun HowlSlider(
                     )
                 }
                 if (neutral != position) {
+                    val start = minOf(neutral, position)
+                    val end = maxOf(neutral, position)
+                    val ink = Brush.horizontalGradient(
+                        listOf(accent.copy(alpha = 0.78f), lerp(accent, colors.onPrimaryContainer, 0.42f)),
+                        startX = start,
+                        endX = end.coerceAtLeast(start + 1f),
+                    )
                     drawLine(
-                        accent,
+                        ink,
                         Offset(neutral, y),
                         Offset(position, y),
-                        strokeWidth = 4.dp.toPx(),
+                        strokeWidth = weight,
                         cap = StrokeCap.Round,
                     )
                 }

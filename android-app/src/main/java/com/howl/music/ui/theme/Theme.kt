@@ -66,13 +66,13 @@ private fun Atmosphere() {
     }
     Box(
         Modifier.fillMaxSize().graphicsLayer {
-            if (blur) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blur) {
                 renderEffect = RenderEffect.createBlurEffect(22f, 22f, Shader.TileMode.CLAMP)
                     .asComposeRenderEffect()
             }
         }.drawWithCache {
             val violet = Brush.radialGradient(
-                colors = listOf(Color(0xFF2D253C), Color(0x002D253C)),
+                colors = listOf(HowlPalette.VioletInk, HowlPalette.VioletInk.copy(alpha = 0f)),
                 center = Offset(size.width * 0.22f, size.height * 0.08f),
                 radius = maxOf(size.width, size.height * 0.62f),
             )
@@ -86,10 +86,16 @@ private fun Atmosphere() {
                 center = Offset(size.width * 0.12f, size.height * 0.94f),
                 radius = size.width * 0.72f,
             )
+            val silk = Brush.radialGradient(
+                colors = listOf(HowlPalette.PurpleSilk.copy(alpha = 0.16f), Color.Transparent),
+                center = Offset(size.width * 0.55f, size.height * 0.42f),
+                radius = size.width * 0.48f,
+            )
             onDrawBehind {
                 drawRect(violet)
                 drawRect(lime)
                 drawRect(warm)
+                drawRect(silk)
             }
         },
     )
