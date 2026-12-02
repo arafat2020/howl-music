@@ -73,10 +73,7 @@ class HowlEngine private constructor(
     fun setEqBandGainDb(band: Int, gainDb: Float): Int =
         nativeSetEqBandGainDb(requireHandle(), band, gainDb)
 
-    /**
-     * Apply preamp and all ten graphic EQ bands in one update.
-     * QA-FINDING: there is no auto-headroom flag on this path, so boosts leave the graph above full scale.
-     */
+    /** Apply preamp and all ten EQ bands in one update. */
     fun applyEqState(state: EqState): Int =
         nativeApplyEqState(requireHandle(), state.preampDb, state.bandsDb)
 

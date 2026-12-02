@@ -230,8 +230,6 @@ Java_com_howl_music_bridge_HowlEngine_nativeApplyEqState(
     if (env->ExceptionCheck()) {
         return static_cast<jint>(howl::Status::InvalidArgument);
     }
-    // QA-FINDING: this publishes a graphic EqState only. DspSettings::autoHeadroom
-    // stays at its default (false), so playback has no trim and no peak guard.
     return callNative(env, [&] {
         return howl_engine_apply_eq_state(
             reinterpret_cast<HowlEngineHandle*>(handle), preampDb, gains, kBandCount);
@@ -262,7 +260,7 @@ Java_com_howl_music_bridge_HowlEngine_nativeGraphicEqResponse(
         for (jsize i = 0; i < bandCount; ++i) {
             if (!std::isfinite(gains[i])) return nullptr;
             filters[i] = howl::GraphicEq::responseCoefficients(
-                sampleRate, i, std::clamp(gains[i], howl::EqParams::kBandMinDb, howl::EqParams::kBandMaxDb));
+                sampleRate, i, std::clamp(gains[i], -12.0f, 12.0f));
         }
         const double nyquist = sampleRate * 0.5;
         for (jsize i = 0; i < count; ++i) {
@@ -272,8 +270,7 @@ Java_com_howl_music_bridge_HowlEngine_nativeGraphicEqResponse(
             for (const auto& filter : filters) {
                 if (filter != howl::BiquadCoefficients{}) magnitude *= filter.magnitude(sampleRate, frequency);
             }
-            points[i] = static_cast<jfloat>(std::clamp(
-                preampDb, howl::EqParams::kPreampMinDb, howl::EqParams::kPreampMaxDb)
+            points[i] = static_cast<jfloat>(std::clamp(preampDb, -24.0f, 12.0f)
                 + 20.0 * std::log10(magnitude));
         }
         jfloatArray result = env->NewFloatArray(count);

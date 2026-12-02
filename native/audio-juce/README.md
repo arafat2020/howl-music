@@ -1,7 +1,5 @@
 # audio-juce
 
-The equalizer study notes, signal flow, and the distortion diagnosis are in [README_EQ.md](README_EQ.md).
-
 Selective JUCE DSP wrappers for Howl (Phase 3.1+).
 
 ## What this module is

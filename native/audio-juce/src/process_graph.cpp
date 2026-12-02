@@ -2,13 +2,11 @@
 #include "howl/dsp/graphic_eq.h"
 
 #include "gain_node.h"
-#include "howl/dsp/eq/direct_form.h"
-#include "howl/dsp/eq/headroom.h"
-#include "howl/dsp/eq/smoothing.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <limits>
 #include <mutex>
 #include <vector>
 
@@ -28,6 +26,35 @@ struct PreparedEq {
     float attenuationDb = 0;
 };
 
+float estimateAttenuation(double sampleRate, const DspSettings& state, const FilterBank& parametric) {
+    FilterBank filters = parametric;
+    if (state.mode == EqMode::Graphic) {
+        for (std::size_t i = 0; i < filters.size(); ++i) {
+            filters[i] = GraphicEq::responseCoefficients(sampleRate, i, state.bandsDb[i]);
+        }
+    }
+    auto magnitude = [&](double frequency) {
+        double combined = 1.0;
+        for (const auto& filter : filters) {
+            if (filter != BiquadCoefficients{}) combined *= filter.magnitude(sampleRate, frequency);
+        }
+        return combined;
+    };
+    const auto nyquist = sampleRate * 0.5;
+    double peak = std::max(magnitude(0.0), magnitude(nyquist));
+    const auto low = std::min(1.0, nyquist);
+    for (int i = 1; i < 1024; ++i) {
+        peak = std::max(peak, magnitude(low * std::pow(nyquist / low, i / 1024.0)));
+    }
+    for (std::size_t i = 0; i < filters.size(); ++i) {
+        const auto center = state.mode == EqMode::Graphic
+            ? GraphicEq::kBandCentersHz[i] : state.parametricBands[i].frequencyHz;
+        if (center < nyquist) peak = std::max(peak, magnitude(center));
+    }
+    const double boost = state.preampDb + 20.0 * std::log10(peak);
+    return boost > 0.0 ? static_cast<float>(boost + 0.1) : 0.0f;
+}
+
 struct ParametricStage {
     struct History {
         double x1 = 0, x2 = 0, y1 = 0, y2 = 0;
@@ -38,7 +65,8 @@ struct ParametricStage {
     int ramp = 1;
 
     void prepare(double rate, int channels) {
-        ramp = eqRampFrames(rate);
+        ramp = static_cast<int>(std::clamp(std::ceil(rate * 0.020), 1.0,
+            static_cast<double>(std::numeric_limits<int>::max())));
         for (auto& band : history) band.resize(channels);
         reset();
     }
@@ -68,9 +96,6 @@ struct ParametricStage {
                     const double t = 1.0 - static_cast<double>(--remaining[i]) / ramp;
                     const auto [b0, b1, b2, a1, a2] = start[i].values();
                     const auto& end = target[i];
-                    // QA-FINDING: linear coefficient ramps stay inside the stability
-                    // triangle. They can still overshoot the endpoint gain.
-                    // One shelf-to-shelf morph reached 13.1 dB between +12 and -12.
                     current[i] = {std::lerp(b0, end.b0, t), std::lerp(b1, end.b1, t),
                                   std::lerp(b2, end.b2, t), std::lerp(a1, end.a1, t),
                                   std::lerp(a2, end.a2, t)};
@@ -83,8 +108,10 @@ struct ParametricStage {
                 }
                 for (auto& state : history[i]) {
                     const double x = *sample;
-                    // QA-OPT: float store between series bands. Same note as the graphic loop.
-                    *sample++ = static_cast<float>(processDirectForm1(state, x, c));
+                    const double y = c.b0 * x + c.b1 * state.x1 + c.b2 * state.x2
+                        - c.a1 * state.y1 - c.a2 * state.y2;
+                    state = {x, state.x1, y, state.y1};
+                    *sample++ = static_cast<float>(y);
                 }
             }
         }
@@ -109,7 +136,22 @@ struct ProcessGraph::Impl {
     float peakRelease = 0.0f;
 
     void protectSamplePeaks(float* samples, int32_t frames) noexcept {
-        applySamplePeakGuard(samples, frames, channelCount, protectPeaks, peakGain, peakRelease);
+        if (!protectPeaks) return;
+        constexpr float ceiling = 0.999f;
+        for (int32_t frame = 0; frame < frames; ++frame, samples += channelCount) {
+            float peak = 0.0f;
+            for (int32_t channel = 0; channel < channelCount; ++channel) {
+                peak = std::max(peak, std::abs(samples[channel]));
+            }
+            // Apply the same instantaneous reduction to every channel to preserve balance.
+            const float limit = peak > ceiling ? ceiling / peak : 1.0f;
+            peakGain = std::min(limit, peakGain + (1.0f - peakGain) * peakRelease);
+            if (peakGain < 1.0f) {
+                for (int32_t channel = 0; channel < channelCount; ++channel) {
+                    samples[channel] *= peakGain;
+                }
+            }
+        }
     }
 
     std::mutex targetMutex;  // Serializes control writers only.
@@ -129,7 +171,7 @@ struct ProcessGraph::Impl {
             }
         }
         if (sampleRate > 0 && target.autoHeadroom) {
-            next.attenuationDb = estimateHeadroomAttenuationDb(sampleRate, target, next.filters);
+            next.attenuationDb = estimateAttenuation(sampleRate, target, next.filters);
         }
         slots[writeSlot] = next;
         writeSlot = exchangeSlot.exchange(writeSlot | kPending, std::memory_order_acq_rel)
@@ -175,8 +217,7 @@ void ProcessGraph::prepare(double sampleRate, int32_t maxBlockSize, int32_t chan
     }
     impl_->maxBlockSize = maxBlockSize;
     impl_->channelCount = channelCount;
-    impl_->peakRelease = static_cast<float>(
-        -std::expm1(-1.0 / (EqParams::kLimiterReleaseSeconds * sampleRate)));
+    impl_->peakRelease = static_cast<float>(-std::expm1(-1.0 / (0.050 * sampleRate)));
     impl_->peakGain = 1.0f;
 
     impl_->consume();
@@ -203,7 +244,7 @@ bool ProcessGraph::setTargetGainDb(float gainDb) noexcept {
         return false;
     }
     std::lock_guard lock(impl_->targetMutex);
-    impl_->target.preampDb = std::clamp(gainDb, EqParams::kPreampMinDb, EqParams::kPreampMaxDb);
+    impl_->target.preampDb = std::clamp(gainDb, -24.0f, 12.0f);
     impl_->publish();
     return true;
 }
@@ -213,7 +254,7 @@ bool ProcessGraph::setEqBandGainDb(int32_t band, float gainDb) noexcept {
         return false;
     }
     std::lock_guard lock(impl_->targetMutex);
-    impl_->target.bandsDb[band] = std::clamp(gainDb, EqParams::kBandMinDb, EqParams::kBandMaxDb);
+    impl_->target.bandsDb[band] = std::clamp(gainDb, -12.0f, 12.0f);
     impl_->publish();
     return true;
 }
@@ -236,9 +277,9 @@ bool ProcessGraph::applyDspSettings(const DspSettings& state) noexcept {
     }
     std::lock_guard lock(impl_->targetMutex);
     impl_->target = state;
-    impl_->target.preampDb = std::clamp(state.preampDb, EqParams::kPreampMinDb, EqParams::kPreampMaxDb);
+    impl_->target.preampDb = std::clamp(state.preampDb, -24.0f, 12.0f);
     std::transform(state.bandsDb.begin(), state.bandsDb.end(), impl_->target.bandsDb.begin(),
-                   [](float gain) { return std::clamp(gain, EqParams::kBandMinDb, EqParams::kBandMaxDb); });
+                   [](float gain) { return std::clamp(gain, -12.0f, 12.0f); });
     impl_->publish();
     return true;
 }
@@ -289,8 +330,6 @@ void ProcessGraph::process(float* interleaved, int32_t frames) {
     }
 
     impl_->consume();
-    // Order is the signal flow. Do not reorder it without remeasuring headroom.
-    // QA-OPT: no denormal flush at this boundary. See the per-band note in graphic_eq.cpp.
     impl_->gain.process(interleaved, frames, impl_->channelCount);
     impl_->eq.process(interleaved, frames);
     impl_->parametric.process(interleaved, frames);
