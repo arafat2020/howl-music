@@ -5,19 +5,19 @@ import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
 internal val HowlShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp),
-    extraLarge = RoundedCornerShape(28.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(24.dp),
+    large = RoundedCornerShape(30.dp),
+    extraLarge = RoundedCornerShape(38.dp),
 )
 
 object HowlSpacing {
     val ExtraSmall = 4.dp
     val Small = 8.dp
     val Medium = 12.dp
-    val Large = 16.dp
-    val Screen = 24.dp
-    val Section = 32.dp
+    val Large = 12.dp
+    val Screen = 12.dp
+    val Section = 12.dp
     val TouchTarget = 48.dp
 }
