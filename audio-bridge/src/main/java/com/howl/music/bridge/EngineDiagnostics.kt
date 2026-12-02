@@ -21,6 +21,8 @@ data class EngineDiagnostics(
     val hardwareRate: Int = 0,
     val outputDeviceId: Int = 0,
     val platformXruns: Long = -1,
+    val limiterLatencyFrames: Int = 0,
+    val outputLatencyMs: Int = -1,
 
 ) {
     enum class SourceCodec { Unknown, WAV, FLAC, MP3 }
@@ -33,6 +35,8 @@ data class EngineDiagnostics(
         if (platformXruns >= 0) appendLine("platform xruns=$platformXruns")
         appendLine("rate=$sampleRate Hz  ch=$channelCount")
         appendLine("burst=$framesPerBurst  cbFrames=$framesPerCallback")
+        appendLine("limiter lookahead=$limiterLatencyFrames frames")
+        if (outputLatencyMs >= 0) appendLine("output latency=$outputLatencyMs ms")
         appendLine("callbacks=$callbackCount")
         appendLine("xruns=$underrunCount  errors=$errorCount")
     }

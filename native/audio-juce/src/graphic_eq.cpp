@@ -23,6 +23,7 @@ void GraphicEq::prepare(double sampleRate, int32_t channelCount) {
     rampFrames_ = eqRampFrames(sampleRate);
     for (auto& band : bands_) {
         band.channels.resize(static_cast<std::size_t>(channelCount));
+        band.fromChannels.resize(static_cast<std::size_t>(channelCount));
     }
     reset();
 }
@@ -33,17 +34,27 @@ void GraphicEq::reset() noexcept {
         band.appliedDb = band.targetDb;
         const double frequency = kBandCentersHz[i];
         if (frequency < sampleRate_ * 0.5) {
-            band.current = band.destination = makePeak(sampleRate_, frequency, band.targetDb);
+            band.current = band.destination = band.from = makePeak(sampleRate_, frequency, band.targetDb);
+        } else {
+            band.current = band.destination = band.from = {};
         }
         band.framesRemaining = 0;
         std::fill(band.channels.begin(), band.channels.end(), FilterState{});
+        std::fill(band.fromChannels.begin(), band.fromChannels.end(), FilterState{});
     }
 }
 
-void GraphicEq::process(float* interleaved, int32_t frames) noexcept {
-    if (interleaved == nullptr || frames <= 0) {
+void GraphicEq::process(double* interleaved, int32_t frames, int32_t channelCount) noexcept {
+    if (interleaved == nullptr || frames <= 0 || channelCount <= 0) {
         return;
     }
+    // Prepared channel count is the state vector length. A stereo buffer
+    // passed to a mono prepare used to walk L and R through one state.
+    if (bands_[0].channels.size() != static_cast<std::size_t>(channelCount) ||
+        bands_[0].fromChannels.size() != static_cast<std::size_t>(channelCount)) {
+        return;
+    }
+
     for (std::size_t i = 0; i < bands_.size(); ++i) {
         const double frequency = kBandCentersHz[i];
         if (frequency >= sampleRate_ * 0.5) {
@@ -52,63 +63,60 @@ void GraphicEq::process(float* interleaved, int32_t frames) noexcept {
 
         auto& band = bands_[i];
         if (band.targetDb != band.appliedDb) {
+            // One redesign on the block where the target changes. The ramp
+            // crossfades the two finished filters instead of blending coefficients.
+            if (band.framesRemaining == 0) band.destination = band.current;
+            band.from = band.destination;
+            std::copy(band.channels.begin(), band.channels.end(), band.fromChannels.begin());
             band.appliedDb = band.targetDb;
-            // QA-FINDING: coefficient rebuild runs on the audio thread, on the
-            // block where the target changes. It does not run on every block,
-            // and it does not clear filter state. The ramp below is what avoids
-            // a hard swap. Parametric coefficients are built on the control thread.
             band.destination = makePeak(sampleRate_, frequency, band.targetDb);
+            std::copy(band.fromChannels.begin(), band.fromChannels.end(), band.channels.begin());
             band.framesRemaining = rampFrames_;
-            // The stability inequalities for a normalized second-order denominator are linear.
-            // Interpolating between these stable endpoints keeps each intermediate pole set stable.
-            for (std::size_t j = 0; j < band.step.size(); ++j) {
-                band.step[j] = (band.destination[j] - band.current[j]) / rampFrames_;
-            }
         }
 
-        float* sample = interleaved;
-        auto processFrame = [&](const Coefficients& coefficients) {
-            const auto [mix, a1, a2] = coefficients;
-            // QA-FINDING: channel count is band.channels.size(), set in prepare().
-            // process() does not receive a channel count. A stereo buffer passed
-            // to a graph prepared for one channel walks L and R through one state.
-            for (auto& state : band.channels) {
-                const double input = *sample;
-                // QA-OPT: each band quantizes back to float32 before the next band.
-                // The recursion itself is double. A full-scale sink still clips
-                // whatever this float is, if it lands outside [-1, 1].
-                *sample++ = static_cast<float>(processGraphicPeakSample(state, input, mix, a1, a2));
-            }
-        };
-
+        double* sample = interleaved;
         const int32_t ramping = std::min(frames, band.framesRemaining);
         for (int32_t frame = 0; frame < ramping; ++frame) {
-            for (std::size_t j = 0; j < band.step.size(); ++j) {
-                band.current[j] += band.step[j];
+            const double t = 1.0 - static_cast<double>(--band.framesRemaining) /
+                                        static_cast<double>(rampFrames_);
+            const auto [fromMix, fromA1, fromA2] = band.from;
+            const auto [toMix, toA1, toA2] = band.destination;
+            for (int32_t channel = 0; channel < channelCount; ++channel) {
+                const double input = *sample;
+                const double outgoing = processGraphicPeakSample(
+                    band.fromChannels[static_cast<std::size_t>(channel)], input, fromMix, fromA1, fromA2);
+                const double incoming = processGraphicPeakSample(
+                    band.channels[static_cast<std::size_t>(channel)], input, toMix, toA1, toA2);
+                *sample++ = (1.0 - t) * outgoing + t * incoming;
             }
-            if (--band.framesRemaining == 0) {
+            if (band.framesRemaining == 0) {
                 band.current = band.destination;
             }
-            processFrame(band.current);
         }
 
         if (band.framesRemaining == 0 && band.current[0] == 0.0) {
-            // QA-FINDING: state is cleared only after the ramp has reached mix == 0.
-            // Output is already dry, so this reset is not a click. It does not run every block.
+            // Dry output is already in the buffer. Drop the history once.
             if (ramping > 0) {
                 std::fill(band.channels.begin(), band.channels.end(), FilterState{});
+                std::fill(band.fromChannels.begin(), band.fromChannels.end(), FilterState{});
             }
             continue;
         }
 
+        const auto [mix, a1, a2] = band.current;
         for (int32_t frame = ramping; frame < frames; ++frame) {
-            processFrame(band.current);
+            for (int32_t channel = 0; channel < channelCount; ++channel) {
+                const double input = *sample;
+                *sample++ = processGraphicPeakSample(
+                    band.channels[static_cast<std::size_t>(channel)], input, mix, a1, a2);
+            }
         }
 
-        // QA-OPT: this flush is once per block and only below 1e-30.
-        // There is no ScopedNoDenormals / FTZ on the callback. The silence
-        // benchmark did not show a denormal penalty while bands were boosted.
         for (auto& state : band.channels) {
+            if (std::abs(state.y1) < 1.0e-30) state.y1 = 0.0;
+            if (std::abs(state.y2) < 1.0e-30) state.y2 = 0.0;
+        }
+        for (auto& state : band.fromChannels) {
             if (std::abs(state.y1) < 1.0e-30) state.y1 = 0.0;
             if (std::abs(state.y2) < 1.0e-30) state.y2 = 0.0;
         }

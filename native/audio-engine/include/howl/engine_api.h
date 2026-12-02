@@ -43,6 +43,8 @@ typedef struct HowlOutputDiagnostics {
     int32_t hardware_rate;      // 0 when unavailable
     int32_t device_id;          // 0 when unavailable
     int64_t platform_xruns;     // -1 when unavailable
+    int32_t limiter_latency_frames;
+    int32_t output_latency_ms;  // -1 when unavailable
 } HowlOutputDiagnostics;
 
 /** Peak and RMS of the latest output block. Zero when disabled, stopped, or paused. */

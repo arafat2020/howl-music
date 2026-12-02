@@ -7,11 +7,16 @@
 
 namespace howl {
 
-void GainNode::setTargetGainDb(float gainDb) noexcept {
-    if (targetDb_ != gainDb) {
-        targetDb_ = gainDb;
-        // Linear amplitude, not a raw dB multiply. 10^(dB/20).
-        target_ = std::pow(10.0f, gainDb / 20.0f);
+void GainNode::setTargetGainDb(float gainDb, bool applyImmediately) noexcept {
+    if (!std::isfinite(gainDb)) return;
+    if (targetDb_ == gainDb && !applyImmediately) return;
+    targetDb_ = gainDb;
+    // Linear amplitude, not a raw dB multiply. 10^(dB/20).
+    target_ = std::pow(10.0f, gainDb / 20.0f);
+    if (applyImmediately) {
+        current_ = destination_ = target_;
+        framesRemaining_ = 0;
+        step_ = 0.0f;
     }
 }
 
@@ -25,7 +30,8 @@ void GainNode::reset() noexcept {
     framesRemaining_ = 0;
 }
 
-void GainNode::process(float* samples, int32_t frames, int32_t channels) noexcept {
+void GainNode::process(double* samples, int32_t frames, int32_t channels) noexcept {
+    if (samples == nullptr || frames <= 0 || channels <= 0) return;
     const float target = target_;
     if (target != destination_) {
         destination_ = target;

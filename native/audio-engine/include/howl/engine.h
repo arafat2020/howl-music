@@ -66,6 +66,16 @@ public:
     Status setEqBandGainDb(int32_t band, float gainDb) noexcept;
     Status applyEqState(const EqState& state) noexcept;
     void resetEqToFlat() noexcept;
+
+    /**
+     * Prepare the playback process graph at an explicit rate.
+     * The Android stream does this when the device opens. Host and offline
+     * renders call it before processPlaybackBlock.
+     */
+    Status preparePlaybackGraph(double sampleRate, int32_t maxBlockSize, int32_t channelCount);
+
+    /** In-place interleaved render through the prepared playback graph. */
+    void processPlaybackBlock(float* interleaved, int32_t frames);
     Status setRepeatMode(RepeatMode mode);
 
     int queueSize() const;

@@ -14,6 +14,7 @@ add_library(howl_audio_juce STATIC
     src/graphic_eq.cpp
     src/parametric_filter.cpp
     src/eq/coefficient_factory.cpp
+    src/eq/denormal.cpp
     src/eq/headroom.cpp
     src/eq/high_shelf.cpp
     src/eq/low_shelf.cpp

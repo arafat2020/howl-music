@@ -41,7 +41,7 @@ void measure(int rate, double frequency, howl::EqState settings, bool bypass, co
     for (int start = 0; start < 2 * rate; start += blockFrames) {
         fillTone(block, start, rate, frequency);
         const auto source = block;
-        graph.process(block.data(), blockFrames);
+        graph.process(block.data(), blockFrames, 2);
         for (int frame = 0; frame < blockFrames && start + frame < 2 * rate; ++frame) {
             if (start + frame < rate) continue;  // One second to settle low bands.
             const double input = source[2 * frame];
@@ -69,7 +69,7 @@ void measureTransition(int rate) {
     const double target = std::pow(10., 12. / 20.);
     for (int frame = 0; frame < rate / 10; ++frame) {
         std::array<float, 2> sample{0.1f, 0.1f};
-        graph.process(sample.data(), 1);
+        graph.process(sample.data(), 1, 2);
         const double gain = sample[0] / 0.1f;
         maxStep = std::max(maxStep, std::abs(gain - previous));
         if (reached == 0 && std::abs(gain - target) < 1e-5) reached = frame + 1;
@@ -93,7 +93,7 @@ void measurePresetTransition(int rate) {
     for (int start = 0; start < rate / 5; start += blockFrames) {
         fillTone(block, start + rate / 4000, rate, 1000);
         const auto source = block;
-        graph.process(block.data(), blockFrames);
+        graph.process(block.data(), blockFrames, 2);
         if (start == 0) onsetError = std::abs(block.front() - source.front());
         for (int frame = 0; frame < blockFrames; ++frame) {
             if (start + frame < rate / 10 || start + frame >= rate / 5) continue;
@@ -124,7 +124,7 @@ void measureTiming(int rate) {
         }
         auto block = source;
         const auto start = Clock::now();
-        graph.process(block.data(), blockFrames);
+        graph.process(block.data(), blockFrames, 2);
         const auto elapsed = Clock::now() - start;
         if (!std::isfinite(block.back())) std::abort();
         if (blockIndex >= 200) {

@@ -30,9 +30,9 @@ struct EqState {
  */
 struct EqParams : EqState {
     EqMode mode = EqMode::Graphic;
-    // QA-FINDING: default false, and the Android/JNI API never sets it true.
-    // Positive band or preamp gain therefore leaves the float stream above
-    // 0 dBFS. A full-scale sink hard-clips that, which is the distortion.
+    // Opt-in. False keeps the untrimmed graph the diagnosis lock measures.
+    // Engine::applyEqState and the engine preamp/band setters set it true,
+    // which is the path the Android screen plays.
     bool autoHeadroom = false;
     std::array<ParametricBand, kEqBandCount> parametricBands{};
     unsigned parametricBandCount = 0;
@@ -51,11 +51,19 @@ struct EqParams : EqState {
     // Octave graphic bands use a fixed Q of sqrt(2), not kQDefault.
     static constexpr double kGraphicQ = std::numbers::sqrt2;
     static constexpr double kRampSeconds = 0.020;
-    // Added only when the estimated boost is positive. Keep this a double:
-    // the estimator adds it to a double, and 0.1f would not be the same bits.
-    static constexpr double kHeadroomMarginDb = 0.1;
+    // Added only when the estimated boost is positive. Stays inside the
+    // 0.1 dB window around the magnitude peak; a full 0.1 does not survive
+    // the float round trip. Keep this a double so it is not a float literal.
+    static constexpr double kHeadroomMarginDb = 0.05;
     static constexpr float kLimiterCeiling = 0.999f;
-    static constexpr double kLimiterReleaseSeconds = 0.050;
+    static constexpr double kLimiterReleaseSeconds = 0.15;
+    // Keeps the gain at the crest through a low-frequency cycle so the
+    // release does not pump a 60 Hz envelope into the treble.
+    static constexpr double kLimiterHoldSeconds = 0.020;
+    // Linked true-peak limiter. Lookahead stays under 5 ms.
+    static constexpr double kTruePeakCeilingDb = -0.1;
+    static constexpr double kLimiterLookaheadSeconds = 0.004;
+    static constexpr double kLimiterAttackSeconds = 0.003;
     static constexpr int kHeadroomFrequencySamples = 1024;
 
     static constexpr std::array<double, kEqBandCount> kGraphicCentersHz{
