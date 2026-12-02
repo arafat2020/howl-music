@@ -19,7 +19,7 @@ TEST(ProcessGraph, IdentityPreservesSamples) {
     }
     std::vector<float> original = buf;
 
-    graph.process(buf.data(), 256);
+    graph.process(buf.data(), 256, 2);
 
     for (size_t i = 0; i < buf.size(); ++i) {
         EXPECT_FLOAT_EQ(buf[i], original[i]) << "i=" << i;
@@ -33,7 +33,7 @@ TEST(ProcessGraph, BypassIsNoOp) {
 
     std::vector<float> buf(128 * 2, 0.25f);
     std::vector<float> original = buf;
-    graph.process(buf.data(), 128);
+    graph.process(buf.data(), 128, 2);
     EXPECT_EQ(0, std::memcmp(buf.data(), original.data(), buf.size() * sizeof(float)));
 }
 
@@ -42,7 +42,7 @@ TEST(ProcessGraph, UnpreparedIsNoOp) {
     EXPECT_FALSE(graph.isPrepared());
     std::vector<float> buf(64, 0.5f);
     std::vector<float> original = buf;
-    graph.process(buf.data(), 32);
+    graph.process(buf.data(), 32, 2);
     EXPECT_EQ(0, std::memcmp(buf.data(), original.data(), buf.size() * sizeof(float)));
 }
 
@@ -64,7 +64,7 @@ TEST(ProcessGraph, EmptyGraphCpuCostIsLow) {
 
     const auto t0 = std::chrono::steady_clock::now();
     for (int i = 0; i < kIters; ++i) {
-        graph.process(buf.data(), 256);
+        graph.process(buf.data(), 256, 2);
     }
     const auto t1 = std::chrono::steady_clock::now();
     const double ms =
@@ -81,8 +81,8 @@ TEST(ProcessGraph, PreampScalesAfterStereoRamp) {
     ASSERT_TRUE(graph.setTargetGainDb(-6.0f));
 
     std::vector<float> buf(961 * 2, 1.0f);
-    graph.process(buf.data(), 512);
-    graph.process(buf.data() + 512 * 2, 449);
+    graph.process(buf.data(), 512, 2);
+    graph.process(buf.data() + 512 * 2, 449, 2);
     EXPECT_GT(buf.front(), 0.999f);
     for (size_t i = 0; i < buf.size(); i += 2) {
         EXPECT_FLOAT_EQ(buf[i], buf[i + 1]);
@@ -101,14 +101,14 @@ TEST(ProcessGraph, PreampClampsAndSurvivesPrepare) {
     graph.prepare(44100.0, 64, 1);
 
     float sample = 1.0f;
-    graph.process(&sample, 1);
+    graph.process(&sample, 1, 1);
     EXPECT_NEAR(sample, 0.0630957f, 1.0e-6f);
 
     ASSERT_TRUE(graph.setTargetGainDb(100.0f));
     EXPECT_FALSE(graph.setTargetGainDb(std::numeric_limits<float>::quiet_NaN()));
     graph.prepare(48000.0, 64, 1);
     sample = 0.25f;
-    graph.process(&sample, 1);
+    graph.process(&sample, 1, 1);
     EXPECT_NEAR(sample, 0.25f * 3.98107f, 1.0e-6f);
 }
 
@@ -117,13 +117,13 @@ TEST(ProcessGraph, PreampRetargetsFromCurrentGain) {
     graph.prepare(44100.0, 512, 1);
     ASSERT_TRUE(graph.setTargetGainDb(-24.0f));
     std::vector<float> buf(441, 1.0f);
-    graph.process(buf.data(), 441);
+    graph.process(buf.data(), 441, 1);
     const float midRampGain = buf.back();
     EXPECT_NEAR(midRampGain, 0.531548f, 1.0e-4f);
 
     ASSERT_TRUE(graph.setTargetGainDb(0.0f));
     float sample = 1.0f;
-    graph.process(&sample, 1);
+    graph.process(&sample, 1, 1);
     EXPECT_GT(sample, midRampGain);
     EXPECT_LT(sample - midRampGain, 0.001f);
 }

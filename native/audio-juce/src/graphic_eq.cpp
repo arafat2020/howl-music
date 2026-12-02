@@ -1,49 +1,12 @@
 #include "howl/dsp/graphic_eq.h"
 
+#include "howl/dsp/eq/direct_form.h"
+#include "howl/dsp/eq/smoothing.h"
+
 #include <algorithm>
 #include <cmath>
-#include <limits>
-#include <numbers>
-
-#if HOWL_WITH_JUCE
-#include <juce_dsp/juce_dsp.h>
-#endif
 
 namespace howl {
-namespace {
-
-constexpr double kBandQ = std::numbers::sqrt2;
-constexpr double kRampSeconds = 0.020;
-
-}  // namespace
-
-GraphicEq::Coefficients GraphicEq::makePeak(
-    double sampleRate, double frequency, float gainDb) noexcept {
-#if HOWL_WITH_JUCE
-    const double gain = std::pow(10.0, gainDb / 20.0);
-    const auto c = juce::dsp::IIR::ArrayCoefficients<double>::makePeakFilter(
-        sampleRate, frequency, kBandQ, gain);
-#else
-    // The same peaking biquad design when JUCE is disabled.
-    const double a = std::pow(10.0, gainDb / 40.0);
-    const double omega = 2.0 * std::numbers::pi * frequency / sampleRate;
-    const double alpha = std::sin(omega) / (2.0 * kBandQ);
-    const double c1 = -2.0 * std::cos(omega);
-    const std::array c{1.0 + alpha * a, c1, 1.0 - alpha * a,
-                       1.0 + alpha / a, c1, 1.0 - alpha / a};
-#endif
-    // A normalized peaking biquad equals the dry signal plus this band-pass residual.
-    // Keeping its mix separate lets the residual fade to exact identity at 0 dB.
-    return {(c[0] - c[3]) / c[3], c[4] / c[3], c[5] / c[3]};
-}
-
-BiquadCoefficients GraphicEq::responseCoefficients(double sampleRate, std::size_t band, float gainDb) noexcept {
-    if (band >= kBandCentersHz.size() || kBandCentersHz[band] >= sampleRate * 0.5 || gainDb == 0.0f) {
-        return {};
-    }
-    const auto [mix, a1, a2] = makePeak(sampleRate, kBandCentersHz[band], gainDb);
-    return {1.0 + mix, a1, a2 - mix, a1, a2};
-}
 
 void GraphicEq::setBandGainsDb(const std::array<float, kEqBandCount>& gainsDb) noexcept {
     for (std::size_t i = 0; i < bands_.size(); ++i) {
@@ -57,11 +20,10 @@ void GraphicEq::prepare(double sampleRate, int32_t channelCount) {
         return;
     }
     sampleRate_ = sampleRate;
-    rampFrames_ = static_cast<int32_t>(std::clamp(
-        std::ceil(sampleRate * kRampSeconds), 1.0,
-        static_cast<double>(std::numeric_limits<int32_t>::max())));
+    rampFrames_ = eqRampFrames(sampleRate);
     for (auto& band : bands_) {
         band.channels.resize(static_cast<std::size_t>(channelCount));
+        band.fromChannels.resize(static_cast<std::size_t>(channelCount));
     }
     reset();
 }
@@ -72,17 +34,27 @@ void GraphicEq::reset() noexcept {
         band.appliedDb = band.targetDb;
         const double frequency = kBandCentersHz[i];
         if (frequency < sampleRate_ * 0.5) {
-            band.current = band.destination = makePeak(sampleRate_, frequency, band.targetDb);
+            band.current = band.destination = band.from = makePeak(sampleRate_, frequency, band.targetDb);
+        } else {
+            band.current = band.destination = band.from = {};
         }
         band.framesRemaining = 0;
         std::fill(band.channels.begin(), band.channels.end(), FilterState{});
+        std::fill(band.fromChannels.begin(), band.fromChannels.end(), FilterState{});
     }
 }
 
-void GraphicEq::process(float* interleaved, int32_t frames) noexcept {
-    if (interleaved == nullptr || frames <= 0) {
+void GraphicEq::process(double* interleaved, int32_t frames, int32_t channelCount) noexcept {
+    if (interleaved == nullptr || frames <= 0 || channelCount <= 0) {
         return;
     }
+    // Prepared channel count is the state vector length. A stereo buffer
+    // passed to a mono prepare used to walk L and R through one state.
+    if (bands_[0].channels.size() != static_cast<std::size_t>(channelCount) ||
+        bands_[0].fromChannels.size() != static_cast<std::size_t>(channelCount)) {
+        return;
+    }
+
     for (std::size_t i = 0; i < bands_.size(); ++i) {
         const double frequency = kBandCentersHz[i];
         if (frequency >= sampleRate_ * 0.5) {
@@ -91,53 +63,60 @@ void GraphicEq::process(float* interleaved, int32_t frames) noexcept {
 
         auto& band = bands_[i];
         if (band.targetDb != band.appliedDb) {
+            // One redesign on the block where the target changes. The ramp
+            // crossfades the two finished filters instead of blending coefficients.
+            if (band.framesRemaining == 0) band.destination = band.current;
+            band.from = band.destination;
+            std::copy(band.channels.begin(), band.channels.end(), band.fromChannels.begin());
             band.appliedDb = band.targetDb;
             band.destination = makePeak(sampleRate_, frequency, band.targetDb);
+            std::copy(band.fromChannels.begin(), band.fromChannels.end(), band.channels.begin());
             band.framesRemaining = rampFrames_;
-            // The stability inequalities for a normalized second-order denominator are linear.
-            // Interpolating between these stable endpoints keeps each intermediate pole set stable.
-            for (std::size_t j = 0; j < band.step.size(); ++j) {
-                band.step[j] = (band.destination[j] - band.current[j]) / rampFrames_;
-            }
         }
 
-        float* sample = interleaved;
-        auto processFrame = [&](const Coefficients& coefficients) {
-            const auto [mix, a1, a2] = coefficients;
-            for (auto& state : band.channels) {
-                const double input = *sample;
-                const double residual = input - state.x2 - a1 * state.y1 - a2 * state.y2;
-                *sample++ = static_cast<float>(input + mix * residual);
-                state.x2 = state.x1;
-                state.x1 = input;
-                state.y2 = state.y1;
-                state.y1 = residual;
-            }
-        };
-
+        double* sample = interleaved;
         const int32_t ramping = std::min(frames, band.framesRemaining);
         for (int32_t frame = 0; frame < ramping; ++frame) {
-            for (std::size_t j = 0; j < band.step.size(); ++j) {
-                band.current[j] += band.step[j];
+            const double t = 1.0 - static_cast<double>(--band.framesRemaining) /
+                                        static_cast<double>(rampFrames_);
+            const auto [fromMix, fromA1, fromA2] = band.from;
+            const auto [toMix, toA1, toA2] = band.destination;
+            for (int32_t channel = 0; channel < channelCount; ++channel) {
+                const double input = *sample;
+                const double outgoing = processGraphicPeakSample(
+                    band.fromChannels[static_cast<std::size_t>(channel)], input, fromMix, fromA1, fromA2);
+                const double incoming = processGraphicPeakSample(
+                    band.channels[static_cast<std::size_t>(channel)], input, toMix, toA1, toA2);
+                *sample++ = (1.0 - t) * outgoing + t * incoming;
             }
-            if (--band.framesRemaining == 0) {
+            if (band.framesRemaining == 0) {
                 band.current = band.destination;
             }
-            processFrame(band.current);
         }
 
         if (band.framesRemaining == 0 && band.current[0] == 0.0) {
+            // Dry output is already in the buffer. Drop the history once.
             if (ramping > 0) {
                 std::fill(band.channels.begin(), band.channels.end(), FilterState{});
+                std::fill(band.fromChannels.begin(), band.fromChannels.end(), FilterState{});
             }
             continue;
         }
 
+        const auto [mix, a1, a2] = band.current;
         for (int32_t frame = ramping; frame < frames; ++frame) {
-            processFrame(band.current);
+            for (int32_t channel = 0; channel < channelCount; ++channel) {
+                const double input = *sample;
+                *sample++ = processGraphicPeakSample(
+                    band.channels[static_cast<std::size_t>(channel)], input, mix, a1, a2);
+            }
         }
 
         for (auto& state : band.channels) {
+            if (std::abs(state.y1) < 1.0e-30) state.y1 = 0.0;
+            if (std::abs(state.y2) < 1.0e-30) state.y2 = 0.0;
+        }
+        for (auto& state : band.fromChannels) {
             if (std::abs(state.y1) < 1.0e-30) state.y1 = 0.0;
             if (std::abs(state.y2) < 1.0e-30) state.y2 = 0.0;
         }

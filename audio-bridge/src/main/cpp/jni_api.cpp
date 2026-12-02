@@ -230,6 +230,8 @@ Java_com_howl_music_bridge_HowlEngine_nativeApplyEqState(
     if (env->ExceptionCheck()) {
         return static_cast<jint>(howl::Status::InvalidArgument);
     }
+    // Graphic snapshot only. Engine::applyEqState turns auto-headroom on,
+    // because this entry has no separate headroom argument.
     return callNative(env, [&] {
         return howl_engine_apply_eq_state(
             reinterpret_cast<HowlEngineHandle*>(handle), preampDb, gains, kBandCount);
@@ -260,7 +262,7 @@ Java_com_howl_music_bridge_HowlEngine_nativeGraphicEqResponse(
         for (jsize i = 0; i < bandCount; ++i) {
             if (!std::isfinite(gains[i])) return nullptr;
             filters[i] = howl::GraphicEq::responseCoefficients(
-                sampleRate, i, std::clamp(gains[i], -12.0f, 12.0f));
+                sampleRate, i, std::clamp(gains[i], howl::EqParams::kBandMinDb, howl::EqParams::kBandMaxDb));
         }
         const double nyquist = sampleRate * 0.5;
         for (jsize i = 0; i < count; ++i) {
@@ -270,7 +272,8 @@ Java_com_howl_music_bridge_HowlEngine_nativeGraphicEqResponse(
             for (const auto& filter : filters) {
                 if (filter != howl::BiquadCoefficients{}) magnitude *= filter.magnitude(sampleRate, frequency);
             }
-            points[i] = static_cast<jfloat>(std::clamp(preampDb, -24.0f, 12.0f)
+            points[i] = static_cast<jfloat>(std::clamp(
+                preampDb, howl::EqParams::kPreampMinDb, howl::EqParams::kPreampMaxDb)
                 + 20.0 * std::log10(magnitude));
         }
         jfloatArray result = env->NewFloatArray(count);
@@ -413,7 +416,7 @@ Java_com_howl_music_bridge_HowlEngine_nativeGetDiagnostics(
         return static_cast<jint>(howl::Status::NullHandle);
     }
     const jsize len = env->GetArrayLength(out);
-    if (len < 15) {
+    if (len < 17) {
         return static_cast<jint>(howl::Status::InvalidState);
     }
 
@@ -427,8 +430,8 @@ Java_com_howl_music_bridge_HowlEngine_nativeGetDiagnostics(
                       stream.frames_per_callback, stream.callback_count, stream.underrun_count,
                       stream.error_count, snap.source_codec, snap.source_rate, snap.source_channels,
                       snap.source_bits, snap.source_sample_type, snap.hardware_rate, snap.device_id,
-                      snap.platform_xruns};
-    env->SetLongArrayRegion(out, 0, 15, buf);
+                      snap.platform_xruns, snap.limiter_latency_frames, snap.output_latency_ms};
+    env->SetLongArrayRegion(out, 0, 17, buf);
     return code;
 }
 

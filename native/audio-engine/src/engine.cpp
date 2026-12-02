@@ -1,5 +1,8 @@
 #include "howl/engine.h"
+#include "howl/dsp/playback_process.h"
 #include "howl/wav_decoder.h"
+
+#include <cmath>
 
 #if defined(__ANDROID__)
 #include <chrono>
@@ -232,19 +235,38 @@ Status Engine::previous() {
 }
 
 Status Engine::setPreampGainDb(float gainDb) noexcept {
-    return processGraph_.setTargetGainDb(gainDb) ? Status::Ok : Status::InvalidArgument;
+    // Playback opts into the trim. A +12 dB preamp on a full-scale file clips without it.
+    return processGraph_.setTargetGainDb(gainDb, true) ? Status::Ok : Status::InvalidArgument;
 }
 
 Status Engine::setEqBandGainDb(int32_t band, float gainDb) noexcept {
-    return processGraph_.setEqBandGainDb(band, gainDb) ? Status::Ok : Status::InvalidArgument;
+    return processGraph_.setEqBandGainDb(band, gainDb, true) ? Status::Ok : Status::InvalidArgument;
 }
 
 Status Engine::applyEqState(const EqState& state) noexcept {
-    return processGraph_.applyEqState(state) ? Status::Ok : Status::InvalidArgument;
+    // EqState has no headroom flag. The screen publishes through this entry,
+    // so the trim has to be on here or boosted bands leave the stream above full scale.
+    DspSettings settings{state};
+    settings.autoHeadroom = true;
+    return processGraph_.applyDspSettings(settings) ? Status::Ok : Status::InvalidArgument;
 }
 
 void Engine::resetEqToFlat() noexcept {
     processGraph_.resetEqToFlat();
+}
+
+Status Engine::preparePlaybackGraph(
+    double sampleRate, int32_t maxBlockSize, int32_t channelCount) {
+    if (!std::isfinite(sampleRate) || sampleRate <= 0.0 || maxBlockSize <= 0 || channelCount <= 0) {
+        return Status::InvalidArgument;
+    }
+    processGraph_.prepare(sampleRate, maxBlockSize, channelCount);
+    return processGraph_.isPrepared() ? Status::Ok : Status::InvalidArgument;
+}
+
+void Engine::processPlaybackBlock(float* interleaved, int32_t frames) {
+    if (interleaved == nullptr || frames <= 0 || !processGraph_.isPrepared()) return;
+    processPlaybackBuffer(processGraph_, interleaved, frames, processGraph_.channelCount());
 }
 
 Status Engine::setRepeatMode(RepeatMode mode) {
@@ -632,6 +654,7 @@ EngineDiagnostics Engine::diagnostics() const {
         out.source = worker_->playback(consumed).track.format;
     }
 #endif
+    out.limiter_latency_frames = processGraph_.limiterLatencyFrames();
     return out;
 }
 
@@ -671,7 +694,9 @@ void Engine::prepareProcessGraphLocked() {
     const int32_t channels = output_->channelCount();
     // Conservative max block — covers typical Oboe bursts without alloc in process().
     constexpr int32_t kMaxBlock = 2048;
-    processGraph_.prepare(static_cast<double>(rate), kMaxBlock, channels);
+    if (preparePlaybackGraph(static_cast<double>(rate), kMaxBlock, channels) != Status::Ok) {
+        return;
+    }
     processGraph_.setBypassed(false);
     output_->setProcessGraph(&processGraph_);
 }
@@ -1175,7 +1200,8 @@ int32_t howl_engine_get_output_diagnostics(HowlEngineHandle* engine, HowlOutputD
              snap.callback_count, snap.underrun_count, snap.error_count},
             static_cast<int32_t>(snap.source.codec), snap.source.sampleRate, snap.source.channelCount,
             snap.source.bitsPerSample, static_cast<int32_t>(snap.source.sampleType),
-            snap.hardware_rate, snap.device_id, snap.platform_xruns};
+            snap.hardware_rate, snap.device_id, snap.platform_xruns, snap.limiter_latency_frames,
+            snap.output_latency_ms};
     return static_cast<int32_t>(howl::Status::Ok);
 }
 

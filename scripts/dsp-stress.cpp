@@ -35,9 +35,9 @@ int main(int argc, char** argv) {
         // Start with a settled snapshot before scoring the isolated impulse.
         if (!graph.applyDspSettings(scenario == 'B' ? b : a)) return 1;
         std::array<float, frames * 2> samples{};
-        for (int i = 0; i < 10; ++i) graph.process(samples.data(), frames);
+        for (int i = 0; i < 10; ++i) graph.process(samples.data(), frames, 2);
         samples[0] = samples[1] = 0.99f;
-        graph.process(samples.data(), frames);
+        graph.process(samples.data(), frames, 2);
         float impulsePeak = 0;
         for (float sample : samples) impulsePeak = std::max(impulsePeak, std::abs(sample));
         graph.reset();
@@ -56,7 +56,7 @@ int main(int argc, char** argv) {
                 samples[2 * frame] = samples[2 * frame + 1] = source;
             }
             const auto begin = std::chrono::steady_clock::now();
-            graph.process(samples.data(), frames);
+            graph.process(samples.data(), frames, 2);
             const auto end = std::chrono::steady_clock::now();
             if (block >= 200) {
                 times.push_back(std::chrono::duration<double, std::micro>(end - begin).count());

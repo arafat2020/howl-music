@@ -30,7 +30,7 @@ double measureLeftGain(howl::ProcessGraph& graph, double frequency) {
             block[frame * 2 + 1] = 0.0f;
             if (i >= 64) inputEnergy += input * input;
         }
-        graph.process(block.data(), kFrames);
+        graph.process(block.data(), kFrames, 2);
         for (int32_t frame = 0; frame < kFrames; ++frame) {
             const float output = block[frame * 2];
             if (i >= 64) outputEnergy += output * output;
@@ -101,7 +101,7 @@ TEST(GraphicEq, AllBandsAtExtremesStayFinite) {
     samples.front() = 0.1f;
     for (std::size_t first = 0; first < samples.size(); first += 512) {
         const auto count = std::min<std::size_t>(512, samples.size() - first);
-        graph.process(samples.data() + first, static_cast<int32_t>(count / 2));
+        graph.process(samples.data() + first, static_cast<int32_t>(count / 2), 2);
     }
     EXPECT_TRUE(std::all_of(samples.begin(), samples.end(), [](float sample) {
         return std::isfinite(sample);

@@ -1,4 +1,5 @@
 #include "howl/engine.h"
+#include "limit_checks.h"
 
 #include <gtest/gtest.h>
 
@@ -8,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <limits>
+#include <iostream>
 #include <new>
 #include <numbers>
 #include <thread>
@@ -80,8 +82,8 @@ TEST(EqState, BatchMatchesIndividualTargetsAndRejectsPartialInvalidUpdate) {
     for (int32_t i = 0; i < 16; ++i) {
         auto a = tone(i);
         auto b = a;
-        batch.process(a.data(), kFrames);
-        individual.process(b.data(), kFrames);
+        batch.process(a.data(), kFrames, 2);
+        individual.process(b.data(), kFrames, 2);
         EXPECT_EQ(a, b);
         if (i == 15) EXPECT_NE(a, tone(i));
     }
@@ -97,7 +99,7 @@ TEST(EqState, RampsPresetInAndBackToExactFlat) {
         if (i == 15) graph.resetEqToFlat();
         auto block = tone(i);
         const auto dry = block;
-        graph.process(block.data(), kFrames);
+        graph.process(block.data(), kFrames, 2);
         for (int32_t frame = 0; frame < kFrames; ++frame) {
             EXPECT_LT(std::abs(block[2 * frame] - previous), 0.006f);
             previous = block[2 * frame];
@@ -113,9 +115,9 @@ TEST(EqState, RampsPresetInAndBackToExactFlat) {
     for (int32_t i = 0; i < 5; ++i) {
         auto a = tone(i);
         auto b = a;
-        graph.process(a.data(), kFrames);
-        split.process(b.data(), 120);
-        split.process(b.data() + 240, kFrames - 120);
+        graph.process(a.data(), kFrames, 2);
+        split.process(b.data(), 120, 2);
+        split.process(b.data() + 240, kFrames - 120, 2);
         EXPECT_NEAR(a.back(), b.back(), 1.0e-7f);
     }
 }
@@ -146,7 +148,7 @@ TEST(EqState, ConcurrentUpdatesStayFiniteAndProcessDoesNotAllocate) {
         auto block = tone(i);
         {
             AllocationTracker track(allocations);
-            graph.process(block.data(), kFrames);
+            graph.process(block.data(), kFrames, 2);
         }
         EXPECT_TRUE(std::all_of(block.begin(), block.end(), [](float x) {
             return std::isfinite(x) && std::abs(x) < 100.0f;
@@ -159,7 +161,7 @@ TEST(EqState, ConcurrentUpdatesStayFiniteAndProcessDoesNotAllocate) {
     graph.resetEqToFlat();
     for (int32_t i = 0; i < 5; ++i) {
         auto block = tone(i);
-        graph.process(block.data(), kFrames);
+        graph.process(block.data(), kFrames, 2);
         if (i == 4) EXPECT_EQ(block, tone(i));
     }
 }
@@ -209,7 +211,7 @@ TEST(EqState, ParametricResponseMatchesRenderedTonesAndRejectsInvalidUpdates) {
                     samples[i * 2] = samples[i * 2 + 1] = source;
                     if (block >= 50) input += source * source;
                 }
-                graph.process(samples.data(), kFrames);
+                graph.process(samples.data(), kFrames, 2);
                 if (block >= 50) {
                     for (int i = 0; i < kFrames; ++i) rendered += samples[i * 2] * samples[i * 2];
                 }
@@ -219,7 +221,7 @@ TEST(EqState, ParametricResponseMatchesRenderedTonesAndRejectsInvalidUpdates) {
             EXPECT_NEAR(10 * std::log10(rendered / input), 20 * std::log10(expected), 0.01);
             graph.setBypassed(true);
             auto block = tone(0);
-            graph.process(block.data(), kFrames);
+            graph.process(block.data(), kFrames, 2);
             EXPECT_EQ(block, tone(0));
         }
     }
@@ -241,6 +243,11 @@ TEST(EqState, AutomaticHeadroomAccountsForCombinedBoostAndPreamp) {
             settings.parametricBands[0] = {howl::ParametricFilterType::Peak, 500, 12, 2};
             settings.parametricBands[1] = {howl::ParametricFilterType::Peak, 500, 12, 3};
             ASSERT_TRUE(graph.applyDspSettings(settings));
+            const double eqPeakDb = howl::test::eqMagnitudePeakDb(settings, rate);
+            howl::test::ReferenceTruePeak4x meter;
+            meter.prepare(2);
+            float truePeak = 0.0f;
+            int above = 0;
             for (int block = 0; block < 120; ++block) {
                 Block samples;
                 for (int i = 0; i < kFrames; ++i) {
@@ -251,15 +258,22 @@ TEST(EqState, AutomaticHeadroomAccountsForCombinedBoostAndPreamp) {
                 std::size_t allocations = 0;
                 {
                     AllocationTracker tracker(allocations);
-                    graph.process(samples.data(), kFrames);
+                    graph.process(samples.data(), kFrames, 2);
                 }
                 EXPECT_EQ(allocations, 0u);
-                if (block >= 50) {
-                    EXPECT_TRUE(std::all_of(samples.begin(), samples.end(),
-                                           [](float value) { return std::abs(value) <= 1.0f; }));
+                truePeak = std::max(truePeak, meter.process(samples.data(), kFrames, 2));
+                for (float sample : samples) {
+                    if (std::abs(sample) > 1.0f) ++above;
                 }
             }
-            EXPECT_GT(graph.headroomAttenuationDb(), 30);
+            const double trim = graph.headroomAttenuationDb();
+            std::cout << "EqState.AutomaticHeadroomAccountsForCombinedBoostAndPreamp mode="
+                      << (mode == howl::EqMode::Graphic ? "graphic" : "parametric")
+                      << " rate=" << rate << " trimDb=" << trim << " eqPeakDb=" << eqPeakDb
+                      << " truePeak=" << truePeak << " aboveFullScale=" << above << '\n';
+            EXPECT_NEAR(trim, std::max(0.0, eqPeakDb), 0.1) << rate;
+            EXPECT_EQ(above, 0) << rate;
+            EXPECT_LE(truePeak, 1.0f) << rate;
         }
     }
 }
@@ -277,7 +291,13 @@ TEST(EqState, AutoHeadroomCapsMixedSignalPeaksDuringRapidEdits) {
         settings.parametricBands[1] = {howl::ParametricFilterType::Peak, 1300, -8, 2};
         settings.parametricBands[2] = {howl::ParametricFilterType::HighShelf, 1600, 10, 1};
         ASSERT_TRUE(graph.applyDspSettings(settings));
-        float peak = 0;
+        howl::test::ReferenceTruePeak4x meter;
+        meter.prepare(2);
+        howl::test::LimitStats stats;
+        float previous = 0.0f;
+        bool havePrevious = false;
+        float steadyDelta = 0.0f;
+        float editDelta = 0.0f;
         for (int block = 0; block < 4200; ++block) {
             if (block >= 2100 && block % 2 == 0) {
                 settings.parametricBands[2].gainDb = block % 4 == 0 ? 10 : -4;
@@ -295,15 +315,34 @@ TEST(EqState, AutoHeadroomCapsMixedSignalPeaksDuringRapidEdits) {
             std::size_t allocations = 0;
             {
                 AllocationTracker tracker(allocations);
-                graph.process(input.data(), kFrames);
+                graph.process(input.data(), kFrames, 2);
             }
             ASSERT_EQ(allocations, 0u);
+            howl::test::accumulateLimitStats(stats, meter, input.data(), kFrames, 2, graph.truePeakCeiling());
             for (int frame = 0; frame < kFrames; ++frame) {
                 ASSERT_TRUE(std::isfinite(input[2 * frame]));
                 ASSERT_FLOAT_EQ(input[2 * frame] * -0.5f, input[2 * frame + 1]);
-                peak = std::max(peak, std::abs(input[2 * frame]));
+                if (havePrevious) {
+                    const float delta = std::abs(input[2 * frame] - previous);
+                    if (block >= 200 && block < 2100) steadyDelta = std::max(steadyDelta, delta);
+                    if (block >= 2100) editDelta = std::max(editDelta, delta);
+                }
+                previous = input[2 * frame];
+                havePrevious = true;
             }
         }
-        EXPECT_NEAR(peak, 0.999f, 0.000001f);
+        const double imd = howl::test::smpteImdPercent(settings, rate);
+        const double deltaRatio = steadyDelta > 0.0f ? editDelta / steadyDelta : 0.0;
+        std::cout << "EqState.AutoHeadroomCapsMixedSignalPeaksDuringRapidEdits rate=" << rate
+                  << " samplePeak=" << stats.samplePeak << " truePeak=" << stats.truePeak
+                  << " flatRun=" << stats.flatRun << " imdPercent=" << imd
+                  << " deltaRatio=" << deltaRatio << '\n';
+        EXPECT_EQ(stats.aboveFullScale, 0) << rate;
+        EXPECT_EQ(stats.nonfinite, 0) << rate;
+        EXPECT_LE(stats.truePeak, 1.0f) << rate;
+        EXPECT_LT(stats.flatRun, 3) << rate;
+        EXPECT_LT(imd, 1.0) << rate;
+        EXPECT_GT(steadyDelta, 0.0f) << rate;
+        EXPECT_LT(editDelta, 2.0f * steadyDelta) << rate;
     }
 }

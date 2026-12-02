@@ -10,9 +10,7 @@ namespace howl {
 
 class GraphicEq {
 public:
-    static constexpr std::array<double, kEqBandCount> kBandCentersHz{
-        31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
-    };
+    static constexpr std::array<double, kEqBandCount> kBandCentersHz = EqParams::kGraphicCentersHz;
 
     static BiquadCoefficients responseCoefficients(double sampleRate, std::size_t band, float gainDb) noexcept;
 
@@ -20,7 +18,13 @@ public:
     void setBandGainsDb(const std::array<float, kEqBandCount>& gainsDb) noexcept;
     void prepare(double sampleRate, int32_t channelCount);
     void reset() noexcept;
-    void process(float* interleaved, int32_t frames) noexcept;
+
+    /**
+     * In-place graphic peaks. `channelCount` must match prepare().
+     * A mismatch leaves the buffer unchanged.
+     * Samples stay double so the next band does not quantize to float32.
+     */
+    void process(double* interleaved, int32_t frames, int32_t channelCount) noexcept;
 
 private:
     struct FilterState {
@@ -38,9 +42,10 @@ private:
         float appliedDb = 0.0f;
         Coefficients current{};
         Coefficients destination{};
-        Coefficients step{};
+        Coefficients from{};
         int32_t framesRemaining = 0;
         std::vector<FilterState> channels;
+        std::vector<FilterState> fromChannels;
     };
 
     static Coefficients makePeak(double sampleRate, double frequency, float gainDb) noexcept;

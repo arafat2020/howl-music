@@ -25,6 +25,9 @@ add_executable(howl_native_tests
     test_process_graph.cpp
     test_graphic_eq.cpp
     test_eq_state.cpp
+    test_eq_diagnosis.cpp
+    test_eq_headroom_level.cpp
+    test_eq_repair.cpp
     test_analysis_snapshot.cpp
     test_gapless_handoff.cpp
 )
@@ -41,6 +44,7 @@ target_compile_features(howl_native_tests PRIVATE cxx_std_20)
 target_compile_definitions(howl_native_tests
     PRIVATE
         HOWL_FIXTURES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/fixtures"
+        HOWL_OBOE_OUTPUT="${CMAKE_CURRENT_SOURCE_DIR}/../audio-android/src/oboe_output.cpp"
 )
 
 gtest_discover_tests(howl_native_tests
