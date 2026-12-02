@@ -1,30 +1,27 @@
 package com.howl.music.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -33,12 +30,14 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.howl.music.ui.theme.HowlMotion
 import com.howl.music.ui.theme.HowlSpacing
+import com.howl.music.ui.theme.howlLayers
 import com.howl.music.ui.theme.LocalMotionMode
 import com.howl.music.ui.theme.MotionMode
 
@@ -53,43 +52,49 @@ fun HowlButton(
     val tone = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
     val interaction = remember { MutableInteractionSource() }
-    val gloss = if (primary) lerp(tone.primary, tone.onPrimaryContainer, 0.72f) else tone.onSurface
-    Button(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = HowlSpacing.TouchTarget).clip(shape).drawWithCache {
-            val sheen = Brush.linearGradient(
-                0f to gloss.copy(alpha = if (primary) 0.50f else 0.18f),
-                0.46f to Color.Transparent,
-                start = Offset(0f, 0f),
-                end = Offset(size.width, size.height * 0.9f),
+    val fill = when {
+        !enabled -> tone.surfaceVariant.copy(alpha = 0.55f)
+        primary -> tone.primary
+        else -> tone.surface.copy(alpha = 0.74f)
+    }
+    val ink = when {
+        !enabled -> tone.onSurfaceVariant.copy(alpha = 0.72f)
+        primary -> tone.onPrimary
+        else -> tone.onSurface
+    }
+    Box(
+        modifier
+            .heightIn(min = HowlSpacing.TouchTarget)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
             )
-            onDrawWithContent {
-                drawContent()
-                if (enabled) drawRect(sheen)
-            }
-        },
-        enabled = enabled,
-        shape = shape,
-        interactionSource = interaction,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        colors = ButtonDefaults.buttonColors(
-            containerColor = if (primary) tone.primary else tone.surface.copy(alpha = 0.74f),
-            contentColor = if (primary) tone.onPrimary else tone.onSurface,
-            disabledContainerColor = tone.surfaceVariant.copy(alpha = 0.55f),
-            disabledContentColor = tone.onSurfaceVariant.copy(alpha = 0.72f),
-        ),
-        border = if (enabled) BorderStroke(
-            1.dp,
-            if (primary) tone.onPrimaryContainer.copy(alpha = 0.45f) else tone.outlineVariant.copy(alpha = 0.85f),
-        ) else null,
-        elevation = ButtonDefaults.buttonElevation(
-            defaultElevation = if (primary) 2.dp else 0.dp,
-            pressedElevation = 0.dp,
-            disabledElevation = 0.dp,
-        ),
+            .howlLayers(
+                shape = shape,
+                fill = Brush.verticalGradient(listOf(fill, fill)),
+                sheen = null,
+                border = if (enabled) {
+                    Brush.linearGradient(
+                        listOf(
+                            if (primary) tone.onPrimaryContainer.copy(alpha = 0.55f)
+                            else tone.outlineVariant.copy(alpha = 0.9f),
+                            if (primary) tone.onPrimaryContainer.copy(alpha = 0.28f)
+                            else tone.outlineVariant.copy(alpha = 0.55f),
+                        ),
+                    )
+                } else {
+                    null
+                },
+                borderWidth = 1.dp,
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
     ) {
         PressFeedback(interaction) {
-            Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            Text(label, color = ink, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -107,55 +112,47 @@ fun HowlIconButton(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val tone = MaterialTheme.colorScheme
-    val colors = when {
-        primary -> IconButtonDefaults.filledIconButtonColors(
-            containerColor = tone.primary,
-            contentColor = tone.onPrimary,
-            disabledContainerColor = tone.surfaceVariant.copy(alpha = 0.55f),
-            disabledContentColor = tone.onSurfaceVariant.copy(alpha = 0.72f),
-        )
-        active -> IconButtonDefaults.filledIconButtonColors(
-            containerColor = tone.secondaryContainer,
-            contentColor = tone.onSecondaryContainer,
-            disabledContainerColor = tone.surfaceVariant.copy(alpha = 0.55f),
-            disabledContentColor = tone.onSurfaceVariant.copy(alpha = 0.72f),
-        )
-        else -> IconButtonDefaults.filledIconButtonColors(
-            containerColor = tone.surface.copy(alpha = 0.74f),
-            contentColor = tone.onSurface,
-            disabledContainerColor = tone.surfaceVariant.copy(alpha = 0.55f),
-            disabledContentColor = tone.onSurfaceVariant.copy(alpha = 0.72f),
-        )
+    val fill = when {
+        !enabled -> tone.surfaceVariant.copy(alpha = 0.55f)
+        primary -> tone.primary
+        active -> tone.secondaryContainer
+        else -> tone.surface.copy(alpha = 0.74f)
     }
-    val gloss = when {
-        primary -> lerp(tone.primary, tone.onPrimaryContainer, 0.7f)
+    val ink = when {
+        !enabled -> tone.onSurfaceVariant.copy(alpha = 0.72f)
+        primary -> tone.onPrimary
         active -> tone.onSecondaryContainer
         else -> tone.onSurface
     }
     val resolvedShape = shape ?: MaterialTheme.shapes.medium
-    FilledIconButton(
-        onClick = onClick,
-        modifier = modifier.size(HowlSpacing.TouchTarget)
+    Box(
+        modifier
+            .size(HowlSpacing.TouchTarget)
             .semantics { contentDescription = label }
-            .clip(resolvedShape)
-            .drawWithCache {
-                val sheen = Brush.linearGradient(
-                    0f to gloss.copy(alpha = if (primary) 0.52f else 0.18f),
-                    0.42f to Color.Transparent,
-                    start = Offset(size.width * 0.15f, 0f),
-                    end = Offset(size.width * 0.85f, size.height * 0.72f),
-                )
-                onDrawWithContent {
-                    drawContent()
-                    if (enabled) drawRect(sheen)
-                }
-            },
-        enabled = enabled,
-        shape = resolvedShape,
-        colors = colors,
-        interactionSource = interaction,
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .howlLayers(
+                shape = resolvedShape,
+                fill = Brush.linearGradient(listOf(fill, fill)),
+                sheen = null,
+                border = if (enabled) {
+                    val edge = if (primary) tone.onPrimary.copy(alpha = 0.55f) else tone.outlineVariant.copy(alpha = 0.85f)
+                    Brush.linearGradient(listOf(edge, edge.copy(alpha = edge.alpha * 0.65f)))
+                } else {
+                    null
+                },
+                borderWidth = 1.dp,
+            ),
+        contentAlignment = Alignment.Center,
     ) {
-        PressFeedback(interaction, icon)
+        CompositionLocalProvider(LocalContentColor provides ink) {
+            PressFeedback(interaction, icon)
+        }
     }
 }
 
