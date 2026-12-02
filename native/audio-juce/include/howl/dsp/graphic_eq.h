@@ -10,9 +10,7 @@ namespace howl {
 
 class GraphicEq {
 public:
-    static constexpr std::array<double, kEqBandCount> kBandCentersHz{
-        31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
-    };
+    static constexpr std::array<double, kEqBandCount> kBandCentersHz = EqParams::kGraphicCentersHz;
 
     static BiquadCoefficients responseCoefficients(double sampleRate, std::size_t band, float gainDb) noexcept;
 

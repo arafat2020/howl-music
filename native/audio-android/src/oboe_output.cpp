@@ -165,6 +165,10 @@ Status AudioOutput::start(int32_t requestedSampleRate, bool initiallyPaused) {
 
     if (requestedSampleRate > 0) {
         builder.setSampleRate(requestedSampleRate)
+            // QA-OPT: Medium is the resampler Oboe uses when the device rate
+            // is not the callback rate. Howl accepts the stream when the
+            // callback rate matches the file, even if the hardware rate differs.
+            // This is not the EQ clipping bug. It is a separate quality gap.
             ->setSampleRateConversionQuality(oboe::SampleRateConversionQuality::Medium);
     }
     oboe::Result result = builder.openStream(impl_->stream);
