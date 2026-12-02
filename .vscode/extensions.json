@@ -1,8 +1,7 @@
 {
-  "recommendations": [
-    "fwcd.kotlin",
-    "vscjava.vscode-gradle",
-    "vscjava.vscode-java-pack",
-    "ms-vscode.cpptools"
-  ]
+    "recommendations": [
+        "myml.vscode-markdown-plantuml-preview",
+        "esbenp.prettier-vscode",
+        "jebbs.plantuml"
+    ]
 }
